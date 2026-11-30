@@ -17,6 +17,8 @@
 
 </div>
 
+> Onderdeel van de projectpagina [Sectorale informatievoorziening](https://github.com/cedanl/sectorale-informatievoorziening).
+
 ## Wat is het?
 
 De 1CijferHO Tool automatiseert het verwerken van 1cijferHO-data, zoals:
