@@ -154,6 +154,11 @@ def _fake_pipeline(findings: bool):
 def stub_cli_steps(tmp_path, monkeypatch):
     """Draai cmd_convert/cmd_pipeline zonder echte extractie of conversie."""
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "Bestandsbeschrijving_X.txt").write_text("x", encoding="utf-8")
+    logs = tmp_path / "out" / "metadata" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "(3)_xlsx_validation_log_latest.json").write_text("{}", encoding="utf-8")
     for name in (
         "process_txt_folder", "write_variable_metadata", "process_json_folder",
         "validate_metadata_folder", "match_files",

@@ -35,6 +35,8 @@ eencijferho pipeline --input data/01-input --output data/02-output
 
 Voert extract → validate → convert achter elkaar uit.
 
+Staat er geen `Bestandsbeschrijving*.txt` in de invoermap, dan stopt `pipeline` meteen met exitcode 1 en één regel op stderr, nog vóór er iets wordt uitgepakt. Er volgt geen traceback, ook niet met `--debug`.
+
 ::: eencijferho.cli.cmd_pipeline
     options:
       show_signature: false
@@ -62,6 +64,8 @@ eencijferho validate --input data/01-input --output data/02-output
 ::: eencijferho.cli.cmd_validate
     options:
       show_signature: false
+
+`validate` leest de validatielog `(3)_xlsx_validation_log_latest.json` die `extract` of `pipeline` in de uitvoermap schrijft. Is die er niet (bijvoorbeeld omdat `extract` nog niet is gedraaid, of met een andere `--output`), dan stopt `validate` met exitcode 1 en één regel op stderr die `extract` of `pipeline` noemt. Er volgt geen traceback.
 
 #### Bestandsbeschrijving per jaargang
 

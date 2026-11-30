@@ -24,6 +24,10 @@ def stub_steps(monkeypatch, tmp_path):
     """Stub everything around match_files; record its calls."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "Bestandsbeschrijving_X.txt").write_text("x", encoding="utf-8")
+    logs = tmp_path / "out" / "metadata" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "(3)_xlsx_validation_log_latest.json").write_text("{}", encoding="utf-8")
     calls: dict = {"match": [], "convert": 0}
     monkeypatch.setattr(cli, "validate_metadata_folder", lambda **k: None)
     monkeypatch.setattr(cli, "process_txt_folder", lambda *a, **k: None)
