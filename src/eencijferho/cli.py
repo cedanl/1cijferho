@@ -150,8 +150,44 @@ def cmd_extract(args: argparse.Namespace) -> None:
     print("[eencijferho] Extraction complete.")
 
 
+def _fail(message: str) -> None:
+    """Stop the run: one line on stderr and exit code 1, no traceback."""
+    print(f"[eencijferho] Fout: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+@with_storage
+def _require_description_files(storage, input_dir: str) -> None:
+    """Exit 1 with one line when the input folder has no Bestandsbeschrijving*.txt.
+
+    Uses the same rule as ``process_txt_folder``: a ``.txt`` file in the folder
+    itself whose name contains ``Bestandsbeschrijving``.
+    """
+    found = [
+        f for f in storage.list_files(f"{input_dir}/*")
+        if os.path.basename(f).endswith(".txt") and "Bestandsbeschrijving" in os.path.basename(f)
+    ]
+    if not found:
+        _fail(
+            f"geen Bestandsbeschrijving*.txt gevonden in de invoermap '{input_dir}'. "
+            "Zet de bestandsbeschrijving van DUO naast de databestanden en probeer opnieuw."
+        )
+
+
+@with_storage
+def _require_validation_log(storage, validation_log: str) -> None:
+    """Exit 1 with one line when ``validate`` has no validation log to work from."""
+    if not storage.exists(validation_log):
+        _fail(
+            f"geen validatielog gevonden ({validation_log}). "
+            "Draai eerst 'eencijferho extract' of 'eencijferho pipeline' "
+            "met dezelfde --output."
+        )
+
+
 def _match_files_or_exit(args: argparse.Namespace, validation_log: str) -> None:
     """Match input files to layouts; exit 1 with the reason on stderr on a layout error."""
+    _require_validation_log(validation_log)
     try:
         match_files(
             args.input,
@@ -494,6 +530,8 @@ def cmd_pipeline(args: argparse.Namespace) -> None:
     """Run the complete end-to-end pipeline (extract → validate → convert)."""
     metadata_dir, json_dir, logs_dir = _resolve_dirs(args.output)
     validation_log = os.path.join(logs_dir, "(3)_xlsx_validation_log_latest.json")
+
+    _require_description_files(args.input)
 
     print(f"[eencijferho] Running full pipeline: {args.input} → {args.output}")
     print(f"[eencijferho] Metadata dir: {metadata_dir}")

@@ -23,6 +23,7 @@ en dit project volgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking: bestandsbeschrijving per jaargang**: EV- en VAKHAVW-bestanden worden gekoppeld aan de bestandsbeschrijving van het jaar in hun bestandsnaam (`EV299XX24` → 2024). Staan er meerdere bestandsbeschrijvingen in de map en wijst het jaar er niet precies één aan, dan stoppen `validate` en `pipeline` met exitcode 1 en een melding met alle kandidaten, in plaats van stilzwijgend de eerste te gebruiken. Een map die zo eerder "toevallig" slaagde, geeft nu een fout; gebruik dan `--layout-year`. De conversie weigert een koppelingslog met een andere status dan `completed`, en een bestand met meerdere geldige bestandsbeschrijvingen met verschillende layouts krijgt status `failed` (#198)
 
 ### Fixed
+- **`pipeline` en `validate` melden ontbrekende invoer in plaats van een traceback**: `pipeline` zonder `Bestandsbeschrijving*.txt` in de invoermap en `validate` zonder eerdere `extract` (geen validatielog) stoppen nu met exitcode 1 en één Nederlandse regel op stderr, in plaats van een `FileNotFoundError` (#285)
 - **Preset NFWA en Evaluatietool: onbekend diplomajaar krijgt een label**: `diplomajaar_hoogste_vooropleiding` bevat voor code `0000` nu het label uit de bestandsbeschrijving, net als de standaarduitvoer. NFWA las de code als het jaar 0 en telde de student als tussenjaar.
 - **Startpositie als autoriteit**: Layout-validatie leest nu Startpositie correct (#223)
 - **Parquet in sync met CSV**: Parquet-bestanden na header-normalisatie (#219)
