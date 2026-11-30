@@ -1,0 +1,28 @@
+# Wekelijkse controle van externe links in docs/ en README.md.
+# `zensical build --strict` (docs.yml) toetst alleen interne links en ankers; een dode
+# externe link (DUO, uv, SURF) valt hier pas op. Bewust zonder pull_request-trigger:
+# een dode link bij een derde partij mag geen PR blokkeren.
+# De uitkomst staat in de samenvatting van de run; de job wordt rood bij een dode link.
+# Lokaal: lychee --config .github/lychee.toml 'docs/**/*.md' README.md
+name: Linkcheck
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # maandag 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linkcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Externe links controleren
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --config .github/lychee.toml 'docs/**/*.md' README.md
+          jobSummary: true
+          fail: true

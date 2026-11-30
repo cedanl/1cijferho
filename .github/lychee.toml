@@ -1,0 +1,20 @@
+# Configuratie voor de wekelijkse controle van externe links (.github/workflows/linkcheck.yml).
+# Lokaal: lychee --config .github/lychee.toml 'docs/**/*.md' README.md
+
+# Alleen externe links; interne links en ankers controleert `zensical build --strict`.
+scheme = ["https", "http"]
+no_progress = true
+max_concurrency = 8
+max_retries = 3
+retry_wait_time = 5
+timeout = 30
+
+# 429 (rate limit) is geen dode link.
+accept = ["200..=299", "429"]
+
+# Voorbeeld- en lokale adressen uit de documentatie, plus XML-namespaces.
+exclude_loopback = true
+exclude = [
+  '^https?://minio\.example\.com',
+  '^https?://www\.w3\.org/',
+]
