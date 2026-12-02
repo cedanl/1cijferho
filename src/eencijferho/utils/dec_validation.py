@@ -1,4 +1,5 @@
 from eencijferho.config import DECODED_SUFFIX, ENRICHED_SUFFIX
+
 # -----------------------------------------------------------------------------
 # Organization: CEDA
 # License: MIT
@@ -43,6 +44,75 @@ from eencijferho.utils.run_log import log_failed
 logger = logging.getLogger(__name__)
 
 
+def _read_bullet_list(
+    lines: list[str], i: int, skip_plus: bool = False
+) -> tuple[list[str], int]:
+    """Read the "* name" lines from index *i*; return the names and the next index.
+
+    The list ends at the first other line; an empty line is consumed. With
+    *skip_plus*, names that still contain a '+' are left out.
+    """
+    names: list[str] = []
+    while i < len(lines):
+        col_line = lines[i].strip()
+        if col_line.startswith("*"):
+            name = col_line.lstrip("* ").strip()
+            if not (skip_plus and "+" in name):
+                names.append(name)
+            i += 1
+        elif col_line == "":
+            i += 1
+            break
+        else:
+            break
+    return names, i
+
+
+def _dec_header(lines: list[str], i: int) -> str | None:
+    """DEC name when line *i* is a "Dec_xxx.asc" header followed by a separator line."""
+    line = lines[i].strip()
+    if not re.match(r"^Dec_\S+\.asc$", line, re.IGNORECASE):
+        return None
+    next_line = lines[i + 1].strip() if i + 1 < len(lines) else ""
+    if not re.match(r"^[=\-]+$", next_line):
+        return None
+    return line.replace(".asc", "")
+
+
+def _parse_decoding_block(
+    lines: list[str], i: int
+) -> tuple[dict[str, Any] | None, int] | None:
+    """Parse the block of decoded fields that starts at line *i*.
+
+    Returns ``(spec, next index)``, with spec None when the block lists no
+    columns, or None when line *i* starts no such block.
+    """
+    line = lines[i].strip()
+    # --- Composite key: "Ten behoeve van de decodering van <X> in combinatie met het veld" --- lighthouse: allow-language
+    composite_match = re.match(
+        r"^Ten behoeve van de decodering van (.+?) in combinatie met het veld",
+        line,
+        re.IGNORECASE,
+    )
+    if composite_match:
+        anchor_raw = composite_match.group(1).strip()
+        targets, i = _read_bullet_list(lines, i + 1)
+        if not targets:
+            return None, i
+        return {"type": "composite", "anchor": anchor_raw, "targets": targets}, i
+
+    # --- Simple key: "Ten behoeve van de decodering van de veld(en):" --- lighthouse: allow-language
+    if re.match(r"^Ten behoeve van de decodering van", line, re.IGNORECASE):
+        # Skip lines that still contain a '+' (e.g. Dec_vestnr_ho_compleet
+        # uses "Instellingscode + Vestigingsnummer van ..." as a single line)
+        columns, i = _read_bullet_list(lines, i + 1, skip_plus=True)
+        if not columns:
+            return None, i
+        return {"type": "simple", "columns": columns}, i
+
+    return None
+
+
 def parse_dec_mapping(dec_txt_path: str | Path) -> dict[str, dict[str, Any]]:
     """
     Parse the bestandsbeschrijving .txt file to build a mapping of
@@ -75,69 +145,19 @@ def parse_dec_mapping(dec_txt_path: str | Path) -> dict[str, dict[str, Any]]:
 
     i = 0
     while i < len(lines):
-        line = lines[i].strip()
+        dec_name = _dec_header(lines, i)
+        if dec_name is not None:
+            current_dec = dec_name
+            i += 2
+            continue
 
-        # Detect DEC filename header: "Dec_xxx.asc" followed by a separator line
-        if re.match(r"^Dec_\S+\.asc$", line, re.IGNORECASE):
-            next_line = lines[i + 1].strip() if i + 1 < len(lines) else ""
-            if re.match(r"^[=\-]+$", next_line):
-                current_dec = line.replace(".asc", "")
-                i += 2
-                continue
-
-        if current_dec:
-            # --- Composite key: "Ten behoeve van de decodering van <X> in combinatie met het veld" ---
-            composite_match = re.match(
-                r"^Ten behoeve van de decodering van (.+?) in combinatie met het veld",
-                line,
-                re.IGNORECASE,
-            )
-            if composite_match:
-                anchor_raw = composite_match.group(1).strip()
-                i += 1
-                targets: list[str] = []
-                while i < len(lines):
-                    col_line = lines[i].strip()
-                    if col_line.startswith("*"):
-                        target_name = col_line.lstrip("* ").strip()
-                        targets.append(target_name)
-                        i += 1
-                    elif col_line == "":
-                        i += 1
-                        break
-                    else:
-                        break
-                if targets:
-                    mapping[current_dec] = {
-                        "type": "composite",
-                        "anchor": anchor_raw,
-                        "targets": targets,
-                    }
-                continue
-
-            # --- Simple key: "Ten behoeve van de decodering van de veld(en):" ---
-            if re.match(r"^Ten behoeve van de decodering van", line, re.IGNORECASE):
-                i += 1
-                columns: list[str] = []
-                while i < len(lines):
-                    col_line = lines[i].strip()
-                    if col_line.startswith("*"):
-                        col_name = col_line.lstrip("* ").strip()
-                        # Skip lines that still contain a '+' (e.g. Dec_vestnr_ho_compleet
-                        # uses "Instellingscode + Vestigingsnummer van ..." as a single line)
-                        if "+" not in col_name:
-                            columns.append(col_name)
-                        i += 1
-                    elif col_line == "":
-                        i += 1
-                        break
-                    else:
-                        break
-                if columns:
-                    mapping[current_dec] = {"type": "simple", "columns": columns}
-                continue
-
-        i += 1
+        block = _parse_decoding_block(lines, i) if current_dec else None
+        if block is None:
+            i += 1
+            continue
+        spec, i = block
+        if spec is not None:
+            mapping[current_dec] = spec
 
     return mapping
 
@@ -148,6 +168,149 @@ def _resolve_col(
 ) -> str | None:
     """Look up the original CSV column for a DEC txt column name via normalize_name."""
     return csv_cols.get(normalize_name(col_name))
+
+
+def _find_dec_csv(dec_csv_dir: Path, dec_name: str) -> Path | None:
+    """Path of the DEC CSV for *dec_name*, or None when it is not there."""
+    dec_csv = dec_csv_dir / f"{dec_name}.csv"
+    if dec_csv.exists():
+        return dec_csv
+    matches = list(dec_csv_dir.glob(f"{dec_name}.csv"))
+    return matches[0] if matches else None
+
+
+def _read_dec_table(dec_csv: Path, main_csv_path: str | Path) -> pl.DataFrame | None:
+    """Read a DEC CSV as strings; None (logged) when it cannot be read."""
+    try:
+        return pl.read_csv(
+            dec_csv, separator=";", encoding="utf-8", infer_schema_length=0
+        )
+    except (OSError, ValueError, pl.exceptions.PolarsError) as e:
+        log_failed(
+            logger,
+            "dec_validation",
+            e,
+            file=dec_csv.name,
+            detail=(
+                f"DEC validatie: {dec_csv.name} niet leesbaar, "
+                f"kolommen van {Path(main_csv_path).name} via deze tabel niet gecontroleerd"
+            ),
+        )
+        return None
+
+
+def _stripped_values(df: pl.DataFrame, column: str) -> list:
+    """Values of *column* as stripped strings (None stays None)."""
+    return (
+        df.select(pl.col(column).cast(pl.Utf8).str.strip_chars()).to_series().to_list()
+    )
+
+
+def _add_column_result(
+    results: dict[str, Any], column: str, dec_file: str, invalid_values: list[str]
+) -> None:
+    """Append one column outcome to *results* and count a failure."""
+    results["column_results"].append(
+        {
+            "column": column,
+            "dec_file": dec_file,
+            "invalid_values": invalid_values,
+            "status": "ok" if not invalid_values else "failed",
+        }
+    )
+    if invalid_values:
+        results["columns_failed"] += 1
+        results["total_issues"] += 1
+
+
+def _check_simple(
+    df: pl.DataFrame,
+    dec_df: pl.DataFrame,
+    spec: dict[str, Any],
+    csv_cols: dict[str, str],
+    dec_file: str,
+    results: dict[str, Any],
+) -> None:
+    """Check each column of a simple spec against the codes in the DEC table."""
+    # Valid codes = all values in first column of DEC CSV
+    valid_codes: set[str] = set(
+        dec_df.select(pl.col(dec_df.columns[0]).cast(pl.Utf8).str.strip_chars())
+        .to_series()
+        .drop_nulls()
+        .to_list()
+    )
+    valid_codes.add("")  # always allow empty/null
+
+    for col_name in spec["columns"]:
+        original_col = _resolve_col(col_name, csv_cols)
+        if original_col is None:
+            continue
+
+        results["columns_checked"] += 1
+        unique_vals = (
+            df.select(pl.col(original_col).cast(pl.Utf8).str.strip_chars())
+            .unique()
+            .to_series()
+            .to_list()
+        )
+        unique_vals_str = {v if v is not None else "" for v in unique_vals}
+        _add_column_result(
+            results, original_col, dec_file, sorted(unique_vals_str - valid_codes)
+        )
+
+
+def _check_composite(
+    df: pl.DataFrame,
+    dec_df: pl.DataFrame,
+    spec: dict[str, Any],
+    csv_cols: dict[str, str],
+    dec_file: str,
+    results: dict[str, Any],
+) -> None:
+    """Check each (anchor, target) pair of a composite spec against the DEC table."""
+    # Valid pairs = (col1_value, col2_value) from first two DEC CSV columns
+    if len(dec_df.columns) < 2:
+        return
+
+    col1, col2 = dec_df.columns[0], dec_df.columns[1]
+    valid_pairs: set[tuple[str, str]] = set(
+        zip(
+            dec_df[col1].cast(pl.Utf8).str.strip_chars().to_list(),
+            dec_df[col2].cast(pl.Utf8).str.strip_chars().to_list(),
+        )
+    )
+    # Always allow (empty, empty)
+    valid_pairs.add(("", ""))
+
+    anchor_original = _resolve_col(spec["anchor"], csv_cols)
+    if anchor_original is None:
+        return  # anchor column not in this file
+
+    for target_name in spec["targets"]:
+        target_original = _resolve_col(target_name, csv_cols)
+        if target_original is None:
+            continue
+
+        results["columns_checked"] += 1
+
+        pairs_in_csv = set(
+            zip(
+                _stripped_values(df, anchor_original),
+                _stripped_values(df, target_original),
+            )
+        )
+
+        invalid_pairs = sorted(
+            (a or "", b or "")
+            for a, b in pairs_in_csv
+            if (a or "", b or "") not in valid_pairs
+        )
+        _add_column_result(
+            results,
+            f"{anchor_original} + {target_original}",
+            dec_file,
+            [f"({a}, {b})" for a, b in invalid_pairs],
+        )
 
 
 def validate_with_dec_files(
@@ -174,11 +337,16 @@ def validate_with_dec_files(
     }
 
     try:
-        df = pl.read_csv(main_csv_path, separator=";", encoding="utf-8", infer_schema_length=0)
+        df = pl.read_csv(
+            main_csv_path, separator=";", encoding="utf-8", infer_schema_length=0
+        )
     except (OSError, ValueError, pl.exceptions.PolarsError) as e:
         # A CSV read error can quote cell values: the run log gets the type only.
         log_failed(
-            logger, "dec_validation", e, file=str(main_csv_path),
+            logger,
+            "dec_validation",
+            e,
+            file=str(main_csv_path),
             detail=f"DEC validatie: {Path(main_csv_path).name} niet leesbaar",
         )
         results["load_error"] = str(e)
@@ -191,118 +359,17 @@ def validate_with_dec_files(
     dec_csv_dir = Path(dec_csv_dir)
 
     for dec_name, spec in mapping.items():
-        # Locate the DEC CSV file
-        dec_csv = dec_csv_dir / f"{dec_name}.csv"
-        if not dec_csv.exists():
-            matches = list(dec_csv_dir.glob(f"{dec_name}.csv"))
-            if not matches:
-                continue
-            dec_csv = matches[0]
-
-        try:
-            dec_df = pl.read_csv(dec_csv, separator=";", encoding="utf-8", infer_schema_length=0)
-        except (OSError, ValueError, pl.exceptions.PolarsError) as e:
-            log_failed(
-                logger, "dec_validation", e, file=dec_csv.name,
-                detail=(
-                    f"DEC validatie: {dec_csv.name} niet leesbaar, "
-                    f"kolommen van {Path(main_csv_path).name} via deze tabel niet gecontroleerd"
-                ),
-            )
+        dec_csv = _find_dec_csv(dec_csv_dir, dec_name)
+        if dec_csv is None:
+            continue
+        dec_df = _read_dec_table(dec_csv, main_csv_path)
+        if dec_df is None:
             continue
 
         if spec["type"] == "simple":
-            # Valid codes = all values in first column of DEC CSV
-            valid_codes: set[str] = set(
-                dec_df.select(pl.col(dec_df.columns[0]).cast(pl.Utf8).str.strip_chars())
-                .to_series()
-                .drop_nulls()
-                .to_list()
-            )
-            valid_codes.add("")  # always allow empty/null
-
-            for col_name in spec["columns"]:
-                original_col = _resolve_col(col_name, csv_cols)
-                if original_col is None:
-                    continue
-
-                results["columns_checked"] += 1
-                unique_vals = (
-                    df.select(pl.col(original_col).cast(pl.Utf8).str.strip_chars())
-                    .unique()
-                    .to_series()
-                    .to_list()
-                )
-                unique_vals_str = {v if v is not None else "" for v in unique_vals}
-                invalid = sorted(unique_vals_str - valid_codes)
-
-                col_result: dict[str, Any] = {
-                    "column": original_col,
-                    "dec_file": dec_csv.name,
-                    "invalid_values": invalid,
-                    "status": "ok" if not invalid else "failed",
-                }
-                if invalid:
-                    results["columns_failed"] += 1
-                    results["total_issues"] += 1
-                results["column_results"].append(col_result)
-
+            _check_simple(df, dec_df, spec, csv_cols, dec_csv.name, results)
         elif spec["type"] == "composite":
-            # Valid pairs = (col1_value, col2_value) from first two DEC CSV columns
-            if len(dec_df.columns) < 2:
-                continue
-
-            col1, col2 = dec_df.columns[0], dec_df.columns[1]
-            valid_pairs: set[tuple[str, str]] = set(
-                zip(
-                    dec_df[col1].cast(pl.Utf8).str.strip_chars().to_list(),
-                    dec_df[col2].cast(pl.Utf8).str.strip_chars().to_list(),
-                )
-            )
-            # Always allow (empty, empty)
-            valid_pairs.add(("", ""))
-
-            anchor_original = _resolve_col(spec["anchor"], csv_cols)
-            if anchor_original is None:
-                continue  # anchor column not in this file
-
-            for target_name in spec["targets"]:
-                target_original = _resolve_col(target_name, csv_cols)
-                if target_original is None:
-                    continue
-
-                results["columns_checked"] += 1
-
-                pairs_in_csv = set(
-                    zip(
-                        (
-                            df.select(pl.col(anchor_original).cast(pl.Utf8).str.strip_chars())
-                            .to_series()
-                            .to_list()
-                        ),
-                        (
-                            df.select(pl.col(target_original).cast(pl.Utf8).str.strip_chars())
-                            .to_series()
-                            .to_list()
-                        ),
-                    )
-                )
-
-                invalid_pairs = sorted(
-                    (a or "", b or "") for a, b in pairs_in_csv
-                    if (a or "", b or "") not in valid_pairs
-                )
-
-                col_result = {
-                    "column": f"{anchor_original} + {target_original}",
-                    "dec_file": dec_csv.name,
-                    "invalid_values": [f"({a}, {b})" for a, b in invalid_pairs],
-                    "status": "ok" if not invalid_pairs else "failed",
-                }
-                if invalid_pairs:
-                    results["columns_failed"] += 1
-                    results["total_issues"] += 1
-                results["column_results"].append(col_result)
+            _check_composite(df, dec_df, spec, csv_cols, dec_csv.name, results)
 
     success = results["total_issues"] == 0
     return success, results
@@ -323,7 +390,8 @@ def validate_with_dec_files_folder(
     summary: dict[str, Any] = {}
 
     main_csvs = [
-        f for f in output_dir.glob("*.csv")
+        f
+        for f in output_dir.glob("*.csv")
         if not f.name.startswith("Dec_")
         and not f.name.endswith(DECODED_SUFFIX)
         and not f.name.endswith(ENRICHED_SUFFIX)
@@ -352,10 +420,12 @@ def read_dec_validation_log(log_path: str | Path) -> list[dict[str, Any]]:
     for fname, file_results in data.get("details", {}).items():
         for col in file_results.get("column_results", []):
             if col.get("status") == "failed":
-                failures.append({
-                    "file": fname,
-                    "column": col["column"],
-                    "dec_file": col.get("dec_file", ""),
-                    "invalid_values": col["invalid_values"],
-                })
+                failures.append(
+                    {
+                        "file": fname,
+                        "column": col["column"],
+                        "dec_file": col.get("dec_file", ""),
+                        "invalid_values": col["invalid_values"],
+                    }
+                )
     return failures

@@ -1,4 +1,5 @@
 from eencijferho.config import DECODED_SUFFIX, ENRICHED_SUFFIX
+
 # -----------------------------------------------------------------------------
 # Organization: CEDA
 # License: MIT
@@ -22,6 +23,58 @@ from eencijferho.utils.run_log import log_failed
 logger = logging.getLogger(__name__)
 
 
+def _has_exhaustive_values(var: dict[str, Any], values: dict) -> bool:
+    """True when *values* lists every allowed code of *var* (see _build_lookup)."""
+    if "reference" in values or "list" in values:
+        return False
+    # Skip non-exhaustive fields: DUO marks these with a '>' note below the
+    # value ("0000 = …" / "> 0000 voor overige inschrijvingen"), meaning the
+    # list does not cover every case. The parser records that as
+    # non_exhaustive_values; the ' > ' check stays for JSON from an older
+    # extractor, which still carries the marker inside the value text.
+    if var.get("non_exhaustive_values"):
+        return False
+    if any(" > " in str(v) for v in values.values()):
+        return False
+    # Skip open-ended fields: [gevuld] means "any non-empty value is valid"
+    if any(
+        re.match(r"^\[gevuld\]$", str(k).strip(), re.IGNORECASE) for k in values
+    ):
+        return False
+    # Skip range fields: " t/m " in keys or value descriptions indicates a numeric range
+    if any(" t/m " in str(k) for k in values):
+        return False
+    if any(" t/m " in str(v) for v in values.values()):
+        return False
+    # Skip fields that reference an external file for remaining values
+    return not any("Zie bestand" in str(v) for v in values.values())
+
+
+def _add_allowed_value(allowed_clean: set, value: str) -> None:
+    """Add one allowed code; a bracketed key such as [leeg] allows the empty value."""
+    if re.match(r"^\[.*\]$", value):
+        allowed_clean.add("")
+        return
+    allowed_clean.add(value)
+    # Also add zero-stripped version so "01" matches "1" in data
+    if value.isdigit():
+        allowed_clean.add(value.lstrip("0") or "0")
+
+
+def _allowed_values(values: dict) -> set:
+    """Allowed string values of one variable, from the keys of its values spec."""
+    allowed_clean: set = set()
+    for k in values:
+        key = str(k).strip()
+        # Handle compound keys like "[leeg] of 0" — split and add each part
+        if re.search(r"\[leeg\]", key, re.IGNORECASE) and " of " in key:
+            for part in key.split(" of "):
+                _add_allowed_value(allowed_clean, part.strip())
+        else:
+            _add_allowed_value(allowed_clean, key)
+    return allowed_clean
+
+
 def _build_lookup(variables: list[dict[str, Any]]) -> dict[str, set]:
     """
     Build a dict mapping normalised column name -> set of allowed string values.
@@ -37,53 +90,9 @@ def _build_lookup(variables: list[dict[str, Any]]) -> dict[str, set]:
     lookup: dict[str, set] = {}
     for var in variables:
         values = var.get("values", {})
-        if not values:
+        if not values or not _has_exhaustive_values(var, values):
             continue
-        if "reference" in values or "list" in values:
-            continue
-        # Skip non-exhaustive fields: DUO marks these with a '>' note below the
-        # value ("0000 = …" / "> 0000 voor overige inschrijvingen"), meaning the
-        # list does not cover every case. The parser records that as
-        # non_exhaustive_values; the ' > ' check stays for JSON from an older
-        # extractor, which still carries the marker inside the value text.
-        if var.get("non_exhaustive_values"):
-            continue
-        if any(" > " in str(v) for v in values.values()):
-            continue
-        # Skip open-ended fields: [gevuld] means "any non-empty value is valid"
-        if any(re.match(r"^\[gevuld\]$", str(k).strip(), re.IGNORECASE) for k in values.keys()):
-            continue
-        # Skip range fields: " t/m " in keys or value descriptions indicates a numeric range
-        if any(" t/m " in str(k) for k in values.keys()):
-            continue
-        if any(" t/m " in str(v) for v in values.values()):
-            continue
-        # Skip fields that reference an external file for remaining values
-        if any("Zie bestand" in str(v) for v in values.values()):
-            continue
-
-        allowed_clean = set()
-        for k in values.keys():
-            key = str(k).strip()
-            # Handle compound keys like "[leeg] of 0" — split and add each part
-            if re.search(r"\[leeg\]", key, re.IGNORECASE) and " of " in key:
-                for part in key.split(" of "):
-                    part = part.strip()
-                    if re.match(r"^\[.*\]$", part):
-                        allowed_clean.add("")
-                    else:
-                        allowed_clean.add(part)
-                        # Also add zero-stripped version for numeric values
-                        if part.isdigit():
-                            allowed_clean.add(part.lstrip("0") or "0")
-            elif re.match(r"^\[.*\]$", key):
-                allowed_clean.add("")
-            else:
-                allowed_clean.add(key)
-                # Also add zero-stripped version so "01" matches "1" in data
-                if key.isdigit():
-                    allowed_clean.add(key.lstrip("0") or "0")
-
+        allowed_clean = _allowed_values(values)
         norm_name = normalize_name(var["name"])
         lookup[norm_name] = allowed_clean
     return lookup
@@ -113,9 +122,16 @@ def validate_column_values(
     try:
         with open(variable_metadata_path, encoding="utf-8") as f:
             variables = json.load(f)
-    except (OSError, ValueError) as e:  # ValueError: JSONDecodeError, UnicodeDecodeError
+    except (
+        OSError,
+        ValueError,
+    ) as e:  # ValueError: JSONDecodeError, UnicodeDecodeError
         log_failed(
-            logger, "value_validation", e, file=str(variable_metadata_path), show_message=True,
+            logger,
+            "value_validation",
+            e,
+            file=str(variable_metadata_path),
+            show_message=True,
             detail=f"Kolomwaarden validatie: {Path(variable_metadata_path).name} niet leesbaar",
         )
         results["load_error"] = str(e)
@@ -124,15 +140,22 @@ def validate_column_values(
 
     lookup = _build_lookup(variables)
     if not lookup:
-        results["warning"] = "No columns with concrete allowed values found in metadata."
+        results["warning"] = (
+            "No columns with concrete allowed values found in metadata."
+        )
         return True, results
 
     try:
-        df = pl.read_csv(data_file_path, separator=";", encoding="utf-8", infer_schema_length=0)
+        df = pl.read_csv(
+            data_file_path, separator=";", encoding="utf-8", infer_schema_length=0
+        )
     except (OSError, ValueError, pl.exceptions.PolarsError) as e:
         # A CSV read error can quote cell values: the run log gets the type only.
         log_failed(
-            logger, "value_validation", e, file=str(data_file_path),
+            logger,
+            "value_validation",
+            e,
+            file=str(data_file_path),
             detail=f"Kolomwaarden validatie: {Path(data_file_path).name} niet leesbaar",
         )
         results["load_error"] = str(e)
@@ -192,7 +215,8 @@ def validate_column_values_folder(
     summary: dict[str, Any] = {}
 
     csv_files = [
-        f for f in output_dir.glob("*.csv")
+        f
+        for f in output_dir.glob("*.csv")
         if not f.name.endswith(DECODED_SUFFIX) and not f.name.endswith(ENRICHED_SUFFIX)
     ]
 
@@ -219,9 +243,11 @@ def read_value_validation_log(log_path: str | Path) -> list[dict[str, Any]]:
     for fname, file_results in data.get("details", {}).items():
         for col in file_results.get("column_results", []):
             if col.get("status") == "failed":
-                failures.append({
-                    "file": fname,
-                    "column": col["column"],
-                    "invalid_values": col["invalid_values"],
-                })
+                failures.append(
+                    {
+                        "file": fname,
+                        "column": col["column"],
+                        "invalid_values": col["invalid_values"],
+                    }
+                )
     return failures
