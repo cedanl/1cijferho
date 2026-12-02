@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 import os
 import re as _re
@@ -126,6 +127,54 @@ def _layout_column(
 # ---------------------------------------------------------------------------
 
 
+def _add_value_keys(entry: dict[str | int, Any], key: str, value: Any) -> None:
+    """Add *value* under *key* and its upper-case, zero-padded and int variants."""
+    entry[key] = value
+    if isinstance(key, str) and key.upper() != key:
+        entry[key.upper()] = value
+    if isinstance(key, str) and key.isdigit():
+        entry[key.zfill(2)] = value
+        try:
+            entry[int(key)] = value
+        except ValueError:
+            pass  # a digit int() does not read (e.g. "²"): the string keys suffice
+    else:
+        try:
+            int_key = int(key)
+            if int_key not in entry:
+                entry[int_key] = value
+        except ValueError:
+            pass  # not a number: the string keys suffice
+
+
+def _add_empty_or_parts(entry: dict[str | int, Any], key: str, value: Any) -> None:
+    """Split a "[leeg] of 0" key into keys of its own.
+
+    The empty value and code 0 share one label. The leeg key stays (see
+    _empty_label); every other part becomes a key of its own, unless the
+    metadata lists that code separately.
+    """
+    if not (isinstance(key, str) and "leeg" in key.lower() and " of " in key):
+        return
+    for part in (p.strip() for p in key.split(" of ")):
+        if not part or "leeg" in part.lower():
+            continue
+        entry.setdefault(part, value)
+        if part.isdigit():
+            entry.setdefault(part.zfill(2), value)
+            entry.setdefault(int(part), value)
+
+
+def _variable_mapping_entry(values: dict) -> dict[str | int, Any]:
+    """Lookup of one variable: every value key with its variants mapped to its label."""
+    entry: dict[str | int, Any] = {}
+    for k, v in values.items():
+        key = k.strip() if isinstance(k, str) else str(k)
+        _add_value_keys(entry, key, v)
+        _add_empty_or_parts(entry, key, v)
+    return entry
+
+
 @with_storage
 def load_variable_mappings(
     storage,
@@ -164,7 +213,11 @@ def load_variable_mappings(
         items = storage.read_json(path)
     except Exception as e:  # catch-all: any storage backend or JSON error; the run goes on without mappings
         log_failed(
-            logger, "variable_metadata_load", e, file=path, show_message=True,
+            logger,
+            "variable_metadata_load",
+            e,
+            file=path,
+            show_message=True,
             detail=f"[decoder] Waarschuwing: kon variable metadata niet laden {path}",
         )
         if report is not None:
@@ -178,36 +231,7 @@ def load_variable_mappings(
         if not name or not isinstance(values, dict):
             continue
         norm = _canonical_name(name, naming_func)
-        entry: dict[str | int, Any] = {}
-        for k, v in values.items():
-            key = k.strip() if isinstance(k, str) else str(k)
-            entry[key] = v
-            if isinstance(key, str) and key.upper() != key:
-                entry[key.upper()] = v
-            if isinstance(key, str) and key.isdigit():
-                entry[key.zfill(2)] = v
-                try:
-                    entry[int(key)] = v
-                except ValueError:
-                    pass  # a digit int() does not read (e.g. "²"): the string keys suffice
-            else:
-                try:
-                    int_key = int(key)
-                    if int_key not in entry:
-                        entry[int_key] = v
-                except ValueError:
-                    pass  # not a number: the string keys suffice
-            # "[leeg] of 0": the empty value and code 0 share one label. The
-            # leeg key stays (see _empty_label); every other part becomes a key
-            # of its own, unless the metadata lists that code separately.
-            if isinstance(key, str) and "leeg" in key.lower() and " of " in key:
-                for part in (p.strip() for p in key.split(" of ")):
-                    if not part or "leeg" in part.lower():
-                        continue
-                    entry.setdefault(part, v)
-                    if part.isdigit():
-                        entry.setdefault(part.zfill(2), v)
-                        entry.setdefault(int(part), v)
+        entry = _variable_mapping_entry(values)
         if entry:
             maps[norm] = {"orig_name": name, "mapping": entry}
 
@@ -228,17 +252,29 @@ def _read_dec_csv(storage, dec_path: str) -> pl.DataFrame | None:
     name = os.path.basename(dec_path)
     try:
         return storage.read_dataframe(dec_path, infer_schema_length=0)
-    except Exception as e:  # catch-all: any read error gets the retry without quote parsing
+    except (
+        Exception
+    ) as e:  # catch-all: any read error gets the retry without quote parsing
         log_skipped(
-            logger, "dec_load", "retry_without_quote_parsing", file=name, error=e,
+            logger,
+            "dec_load",
+            "retry_without_quote_parsing",
+            file=name,
+            error=e,
             detail=f"[decoder] {name}: opnieuw lezen zonder quote-verwerking",
         )
     try:
         return storage.read_dataframe(
-            dec_path, infer_schema_length=0, quote_char=None,
+            dec_path,
+            infer_schema_length=0,
+            quote_char=None,
         )
-    except Exception as e:  # catch-all: missing file, storage or parse error; the table is not loaded
-        log_failed(logger, "dec_load", e, file=name, detail=f"[decoder] Kon {name} niet laden")
+    except (
+        Exception
+    ) as e:  # catch-all: missing file, storage or parse error; the table is not loaded
+        log_failed(
+            logger, "dec_load", e, file=name, detail=f"[decoder] Kon {name} niet laden"
+        )
         return None
 
 
@@ -580,14 +616,192 @@ def _apply_single_dec_join(
                     report.record_unmatched(keys, dec_table_title or "", unmatched)
         elif report is not None:
             report.record_skip(var_norm, NO_LABEL_COLUMNS)
-    except Exception as e:  # catch-all: one failed join leaves the column undecoded, not the run
+    except (
+        Exception
+    ) as e:  # catch-all: one failed join leaves the column undecoded, not the run
         log_failed(
-            logger, "dec_join", e, file=_report_file(report), column=var_norm,
+            logger,
+            "dec_join",
+            e,
+            file=_report_file(report),
+            column=var_norm,
             detail=f"[decoder] Fout bij Dec-join voor {var_norm}",
             show_message=_is_dec_key_error(e),
         )
         if report is not None:
             report.record_error(var_norm, "dec_join", e)
+
+    return result_df
+
+
+# Known Dec tables whose code column the Dec CSV names differently:
+# (table title prefix, code column to use instead).
+_CODE_COLUMN_FALLBACKS: tuple[tuple[str, str], ...] = (
+    ("dec_landcode", "code_land"),
+    ("dec_nationaliteitscode", "code_nationaliteit"),
+)
+
+
+def _table_decoding_variables(table: dict, content: list) -> list[str]:
+    """Decoding variables of a Dec table; falls back to the first content row."""
+    dec_vars = table.get("decoding_variables", [])
+    if not dec_vars and len(content) > 1:
+        dec_vars = [content[1].split("  ")[0].strip()]
+    return dec_vars
+
+
+def _in_decode_scope(
+    dec_vars: list[str],
+    allowed: set[str] | None,
+    naming_func: Callable | None,
+    report: DecodeReport | None,
+) -> list[str]:
+    """Keep the variables in ``allowed`` (all when None); log the others."""
+    if allowed is None:
+        return dec_vars
+    if report is not None:
+        for v in dec_vars:
+            v_norm = _canonical_name(v, naming_func)
+            if v_norm not in allowed:
+                report.record_skip(v_norm, NOT_IN_DECODE_SCOPE)
+    return [v for v in dec_vars if _canonical_name(v, naming_func) in allowed]
+
+
+def _report_dec_table_not_loaded(
+    table: dict,
+    dec_vars: list[str],
+    naming_func: Callable | None,
+    report: DecodeReport | None,
+) -> None:
+    """Log a Dec table that was not loaded and skip its variables."""
+    if report is None:
+        return
+    report.record_dec_table_not_loaded(table["table_title"], "not_loaded")
+    for v in dec_vars:
+        report.record_skip(
+            normalize_name(strip_accents(v), naming_func),
+            DEC_TABLE_NOT_LOADED,
+        )
+
+
+def _fallback_code_column(
+    title_lower: str, code_col_norm: str, columns: list[str]
+) -> str | None:
+    """Code column to join on; None when a known fallback table lacks it too."""
+    if code_col_norm in columns:
+        return code_col_norm
+    for prefix, fallback in _CODE_COLUMN_FALLBACKS:
+        if title_lower.startswith(prefix):
+            return fallback if fallback in columns else None
+    return code_col_norm
+
+
+def _composite_key_column(
+    content: list,
+    join_df: pl.DataFrame,
+    code_col_norm: str,
+    result_df: pl.DataFrame,
+    naming_func: Callable | None,
+) -> tuple[bool, str | None]:
+    """Detect a composite key: the second content row carries a "}" marker.
+
+    Returns ``(is_composite, code_col2_norm)``.
+    """
+    if not (len(content) > 2 and "}" in content[2]):
+        return False, None
+    code_col2_raw = content[2].split("  ")[0].strip()
+    code_col2_norm = normalize_name(strip_accents(code_col2_raw), naming_func)
+    is_composite = (
+        code_col2_norm in join_df.columns
+        and code_col_norm in join_df.columns
+        and code_col_norm in result_df.columns
+    )
+    return is_composite, code_col2_norm
+
+
+def _data_column(
+    var: str,
+    columns: list[str],
+    naming_func: Callable | None,
+    report: DecodeReport | None,
+    table_title: str,
+) -> str | None:
+    """Data column of a decoding variable; None (logged) when it is missing."""
+    var_norm = _canonical_name(var, naming_func)
+    if var_norm in columns:
+        return var_norm
+    layout_col = _layout_column(var, columns, naming_func)
+    if layout_col is None:
+        print(
+            f"[decoder] Sla '{var}' over — kolom '{var_norm}' niet gevonden in DataFrame."
+        )
+        if report is not None:
+            report.record_not_found(var, table_title)
+        return None
+    print(
+        f"[decoder] '{var}' heet in het databestand '{layout_col}' (vaste naamtabel)."
+    )
+    return layout_col
+
+
+def _apply_dec_table(
+    result_df: pl.DataFrame,
+    table: dict,
+    dec_vars: list[str],
+    dec_table: pl.DataFrame,
+    naming_func: Callable | None,
+    report: DecodeReport | None,
+) -> pl.DataFrame:
+    """Join one loaded Dec table onto result_df for each of its variables."""
+    content = table.get("content", [])
+    code_col_raw = content[1].split("  ")[0].strip()
+    code_col_norm = normalize_name(strip_accents(code_col_raw), naming_func)
+    join_df = _normalize_dec_table(dec_table, code_col_norm, naming_func)
+
+    # Special column-name fallbacks for known Dec tables
+    title_lower = table["table_title"].lower()
+    code_col_norm = _fallback_code_column(title_lower, code_col_norm, join_df.columns)
+    if code_col_norm is None:
+        return result_df
+
+    is_composite, code_col2_norm = _composite_key_column(
+        content, join_df, code_col_norm, result_df, naming_func
+    )
+
+    source = _COMPOSITE_DEC_SOURCES.get(title_lower)
+    if source is not None:
+        return _apply_composite_source(
+            result_df,
+            join_df,
+            table,
+            dec_vars[0],
+            source,
+            code_col_norm,
+            code_col2_norm,
+            naming_func,
+            report=report,
+        )
+
+    for var in dec_vars:
+        var_norm = _data_column(
+            var, result_df.columns, naming_func, report, table["table_title"]
+        )
+        if var_norm is None:
+            continue
+
+        result_df = _apply_single_dec_join(
+            result_df,
+            join_df,
+            var_norm,
+            code_col_norm,
+            is_composite,
+            code_col2_norm,
+            naming_func,
+            code_width=_code_width(content[1]),
+            code2_width=_code_width(content[2]) if is_composite else None,
+            report=report,
+            dec_table_title=table["table_title"],
+        )
 
     return result_df
 
@@ -615,119 +829,23 @@ def _apply_dec_tables(
         allowed = {_canonical_name(c, naming_func) for c in decode_columns}
 
     for table in meta["tables"]:
-        dec_vars = table.get("decoding_variables", [])
         dec_table = dec_tables.get(table["table_title"])
         content = table.get("content", [])
-
-        # Fallback: derive decoding variable from first content row
-        if not dec_vars and len(content) > 1:
-            dec_vars = [content[1].split("  ")[0].strip()]
-
+        dec_vars = _table_decoding_variables(table, content)
         if not dec_vars or len(content) < 2:
             continue
 
-        if allowed is not None:
-            if report is not None:
-                for v in dec_vars:
-                    v_norm = _canonical_name(v, naming_func)
-                    if v_norm not in allowed:
-                        report.record_skip(v_norm, NOT_IN_DECODE_SCOPE)
-            dec_vars = [
-                v for v in dec_vars if _canonical_name(v, naming_func) in allowed
-            ]
+        dec_vars = _in_decode_scope(dec_vars, allowed, naming_func, report)
         if not dec_vars:
             continue
 
         if dec_table is None:
-            if report is not None:
-                report.record_dec_table_not_loaded(table["table_title"], "not_loaded")
-                for v in dec_vars:
-                    report.record_skip(
-                        normalize_name(strip_accents(v), naming_func),
-                        DEC_TABLE_NOT_LOADED,
-                    )
+            _report_dec_table_not_loaded(table, dec_vars, naming_func, report)
             continue
 
-        code_col_raw = content[1].split("  ")[0].strip()
-        code_col_norm = normalize_name(strip_accents(code_col_raw), naming_func)
-        join_df = _normalize_dec_table(dec_table, code_col_norm, naming_func)
-
-        # Special column-name fallbacks for known Dec tables
-        title_lower = table["table_title"].lower()
-        if (
-            title_lower.startswith("dec_landcode")
-            and code_col_norm not in join_df.columns
-        ):
-            if "code_land" in join_df.columns:
-                code_col_norm = "code_land"
-            else:
-                continue
-        if (
-            title_lower.startswith("dec_nationaliteitscode")
-            and code_col_norm not in join_df.columns
-        ):
-            if "code_nationaliteit" in join_df.columns:
-                code_col_norm = "code_nationaliteit"
-            else:
-                continue
-
-        # Detect composite key: second content row carries "}" marker
-        is_composite = False
-        code_col2_norm = None
-        if len(content) > 2 and "}" in content[2]:
-            code_col2_raw = content[2].split("  ")[0].strip()
-            code_col2_norm = normalize_name(strip_accents(code_col2_raw), naming_func)
-            if (
-                code_col2_norm in join_df.columns
-                and code_col_norm in join_df.columns
-                and code_col_norm in result_df.columns
-            ):
-                is_composite = True
-
-        source = _COMPOSITE_DEC_SOURCES.get(title_lower)
-        if source is not None:
-            result_df = _apply_composite_source(
-                result_df,
-                join_df,
-                table,
-                dec_vars[0],
-                source,
-                code_col_norm,
-                code_col2_norm,
-                naming_func,
-                report=report,
-            )
-            continue
-
-        for var in dec_vars:
-            var_norm = _canonical_name(var, naming_func)
-            if var_norm not in result_df.columns:
-                layout_col = _layout_column(var, result_df.columns, naming_func)
-                if layout_col is None:
-                    print(
-                        f"[decoder] Sla '{var}' over — kolom '{var_norm}' niet gevonden in DataFrame."
-                    )
-                    if report is not None:
-                        report.record_not_found(var, table["table_title"])
-                    continue
-                print(
-                    f"[decoder] '{var}' heet in het databestand '{layout_col}' (vaste naamtabel)."
-                )
-                var_norm = layout_col
-
-            result_df = _apply_single_dec_join(
-                result_df,
-                join_df,
-                var_norm,
-                code_col_norm,
-                is_composite,
-                code_col2_norm,
-                naming_func,
-                code_width=_code_width(content[1]),
-                code2_width=_code_width(content[2]) if is_composite else None,
-                report=report,
-                dec_table_title=table["table_title"],
-            )
+        result_df = _apply_dec_table(
+            result_df, table, dec_vars, dec_table, naming_func, report
+        )
 
     return result_df
 
@@ -1082,9 +1200,15 @@ def _apply_vakken_simple(
                     report.record_unmatched([var_norm], dec_table_title, unmatched)
         elif report is not None:
             report.record_skip(var_norm, NO_LABEL_COLUMNS)
-    except Exception as e:  # catch-all: one failed join leaves the column undecoded, not the run
+    except (
+        Exception
+    ) as e:  # catch-all: one failed join leaves the column undecoded, not the run
         log_failed(
-            logger, "dec_join", e, file=_report_file(report), column=var_norm,
+            logger,
+            "dec_join",
+            e,
+            file=_report_file(report),
+            column=var_norm,
             detail=f"[decoder][vakken] Fout bij join voor {naam}",
         )
         if report is not None:
@@ -1194,9 +1318,15 @@ def _apply_vakken_composite(
                     )
         elif report is not None:
             report.record_skip(var_norm, NO_LABEL_COLUMNS)
-    except Exception as e:  # catch-all: one failed join leaves the column undecoded, not the run
+    except (
+        Exception
+    ) as e:  # catch-all: one failed join leaves the column undecoded, not the run
         log_failed(
-            logger, "dec_join", e, file=_report_file(report), column=var_norm,
+            logger,
+            "dec_join",
+            e,
+            file=_report_file(report),
+            column=var_norm,
             detail=f"[decoder][vakken] Fout bij samengestelde join voor {var_norm}",
             show_message=_is_dec_key_error(e),
         )
@@ -1303,9 +1433,14 @@ def _apply_variable_mappings(
                 report=report,
                 code_column=code_col,
             )
-    except Exception as e:  # catch-all: per-column errors are handled in _apply_single_mapping
+    except (
+        Exception
+    ) as e:  # catch-all: per-column errors are handled in _apply_single_mapping
         log_unexpected(
-            logger, "variable_mapping", e, file=_report_file(report),
+            logger,
+            "variable_mapping",
+            e,
+            file=_report_file(report),
             detail="[decoder] Fout bij toepassen variabele-mappings",
         )
     return result_df
@@ -1396,6 +1531,171 @@ def _longest_label(mapping: dict) -> int:
     return max((len(str(v)) for v in mapping.values() if v is not None), default=0)
 
 
+@dataclasses.dataclass
+class _MappingStats:
+    """Counts of one variable mapping, for the console and the decode log."""
+
+    total_non_null: int = 0
+    mapped_count: int = 0
+    unmapped_rows: int = 0
+    int_fallback_count: int = 0
+    unmapped_seen: set = dataclasses.field(default_factory=set)
+    int_fallback_seen: set = dataclasses.field(default_factory=set)
+
+
+def _withhold_long_mapping(
+    result_df: pl.DataFrame,
+    chosen_col: str,
+    var_norm: str,
+    orig_name: str | None,
+    longest: int,
+    report: DecodeReport | None,
+) -> None:
+    """Log a mapping that is not applied because a label is too long."""
+    rows = result_df.height - result_df[chosen_col].null_count()
+    print(
+        f"[decoder] '{chosen_col}' (orig: '{orig_name}'): mapping niet toegepast, "
+        f"label van {longest} tekens is langer dan {MAX_LABEL_LENGTH}; "
+        f"{rows} rij(en) houden hun code."
+    )
+    if report is not None:
+        report.record_withheld_mapping(
+            chosen_col,
+            orig_name or var_norm,
+            LABELS_TOO_LONG,
+            rows,
+            longest,
+        )
+
+
+def _usable_code_column(
+    result_df: pl.DataFrame, chosen_col: str, code_column: str | None
+) -> str | None:
+    """``code_column``, or None when result_df already has a column of that name."""
+    if code_column is not None and code_column in result_df.columns:
+        print(
+            f"[decoder] '{chosen_col}': kolom '{code_column}' bestaat al, "
+            f"geen numerieke codekolom toegevoegd."
+        )
+        return None
+    return code_column
+
+
+def _empty_label_with_choice(mapping: dict, chosen_col: str) -> tuple[Any, dict | None]:
+    """Label for an empty value, plus the choice made when leeg keys disagree."""
+    empty_label, empty_key, empty_candidates = _empty_label(mapping)
+    if len({str(mapping[k]) for k in empty_candidates}) <= 1:
+        return empty_label, None
+    print(
+        f"[decoder] '{chosen_col}': meerdere sleutels voor een lege waarde "
+        f"{empty_candidates}, gekozen: '{empty_key}'"
+    )
+    return empty_label, {
+        "chosen_key": empty_key,
+        "candidate_keys": empty_candidates,
+    }
+
+
+def _lookup_code(s: str, mapping: dict, lower_map: dict, stats: _MappingStats) -> Any:
+    """Label of a non-empty code: exact, upper-case, zero-padded, int, then case-insensitive."""
+    found = None
+    for variant in (s, s.upper(), s.zfill(2)):
+        if variant in mapping:
+            found = mapping[variant]
+            break
+    if found is not None:
+        return found
+    try:
+        found = mapping.get(int(s))
+    except (ValueError, TypeError):
+        pass
+    if found is not None:
+        # Only the numeric value matched (00411 -> 411): log it, so a
+        # fixed-width code resolving through int() is never silent.
+        stats.int_fallback_count += 1
+        stats.int_fallback_seen.add(s)
+        return found
+    return lower_map.get(s.lower())
+
+
+def _map_values(
+    src_vals: list, mapping: dict, empty_label: Any, stats: _MappingStats
+) -> list:
+    """Map each value to its label; a value without a label keeps its code."""
+    lower_map = {k.lower(): v for k, v in mapping.items() if isinstance(k, str)}
+    mapped_vals = []
+    for v in src_vals:
+        if v is None:
+            mapped_vals.append(None)
+            continue
+        s = str(v).strip()
+        stats.total_non_null += 1
+        found = empty_label if s == "" else _lookup_code(s, mapping, lower_map, stats)
+        mapped_vals.append(found if found is not None else s)
+        if found is not None:
+            stats.mapped_count += 1
+        else:
+            stats.unmapped_rows += 1
+            stats.unmapped_seen.add(s)
+    return mapped_vals
+
+
+def _with_mapped_column(
+    result_df: pl.DataFrame, chosen_col: str, mapped_vals: list
+) -> pl.DataFrame:
+    """Replace chosen_col by the mapped values; mixed types fall back to String."""
+    try:
+        return result_df.with_columns(pl.Series(mapped_vals).alias(chosen_col))
+    except (TypeError, pl.exceptions.PolarsError) as e:
+        logger.debug(
+            "outcome=retry step=variable_mapping column=%s error=%s: cast naar String",
+            chosen_col,
+            type(e).__name__,
+        )
+        return result_df.with_columns(
+            pl.Series(mapped_vals).cast(pl.Utf8).alias(chosen_col)
+        )
+
+
+def _log_mapping_result(
+    chosen_col: str,
+    var_norm: str,
+    orig_name: str | None,
+    stats: _MappingStats,
+    report: DecodeReport | None,
+    empty_label_choice: dict | None,
+    code_column: str | None,
+) -> None:
+    """Print the mapping summary and record it in the decode log."""
+    personal_id = is_personal_id_column(chosen_col) or is_personal_id_column(orig_name)
+    examples = (
+        "(voorbeelden weggelaten)" if personal_id else sorted(stats.unmapped_seen)[:5]
+    )
+    print(
+        f"[decoder] '{chosen_col}' (orig: '{orig_name}'): "
+        f"{stats.mapped_count}/{stats.total_non_null} gemapt, {stats.unmapped_rows} rij(en) niet-gemapt "
+        f"(code behouden): {examples}"
+    )
+    if stats.int_fallback_count:
+        print(
+            f"[decoder] '{chosen_col}': {stats.int_fallback_count} waarde(n) alleen via "
+            f"numerieke sleutel gemapt, bijv. {sorted(stats.int_fallback_seen)[:5]}"
+        )
+    if report is not None:
+        report.record_mapping(
+            chosen_col,
+            orig_name or var_norm,
+            stats.mapped_count,
+            stats.total_non_null,
+            stats.unmapped_seen,
+            stats.int_fallback_count,
+            stats.int_fallback_seen,
+            unmapped_rows=stats.unmapped_rows,
+            empty_label_choice=empty_label_choice,
+            code_column=code_column,
+        )
+
+
 def _apply_single_mapping(
     result_df: pl.DataFrame,
     chosen_col: str,
@@ -1419,28 +1719,12 @@ def _apply_single_mapping(
     try:
         longest = _longest_label(mapping)
         if longest > MAX_LABEL_LENGTH:
-            rows = result_df.height - result_df[chosen_col].null_count()
-            print(
-                f"[decoder] '{chosen_col}' (orig: '{orig_name}'): mapping niet toegepast, "
-                f"label van {longest} tekens is langer dan {MAX_LABEL_LENGTH}; "
-                f"{rows} rij(en) houden hun code."
+            _withhold_long_mapping(
+                result_df, chosen_col, var_norm, orig_name, longest, report
             )
-            if report is not None:
-                report.record_withheld_mapping(
-                    chosen_col,
-                    orig_name or var_norm,
-                    LABELS_TOO_LONG,
-                    rows,
-                    longest,
-                )
             return result_df
 
-        if code_column is not None and code_column in result_df.columns:
-            print(
-                f"[decoder] '{chosen_col}': kolom '{code_column}' bestaat al, "
-                f"geen numerieke codekolom toegevoegd."
-            )
-            code_column = None
+        code_column = _usable_code_column(result_df, chosen_col, code_column)
         codes = (
             result_df.select(_integer_code(chosen_col).alias(code_column)).to_series()
             if code_column is not None
@@ -1450,75 +1734,11 @@ def _apply_single_mapping(
             pl.col(chosen_col).cast(pl.Utf8).str.strip_chars().alias(chosen_col)
         )
         src_vals = result_df[chosen_col].to_list()
-        lower_map = {k.lower(): v for k, v in mapping.items() if isinstance(k, str)}
-        empty_label, empty_key, empty_candidates = _empty_label(mapping)
-        empty_label_choice = None
-        if len({str(mapping[k]) for k in empty_candidates}) > 1:
-            empty_label_choice = {
-                "chosen_key": empty_key,
-                "candidate_keys": empty_candidates,
-            }
-            print(
-                f"[decoder] '{chosen_col}': meerdere sleutels voor een lege waarde "
-                f"{empty_candidates}, gekozen: '{empty_key}'"
-            )
-        mapped_vals = []
-        unmapped_seen: set = set()
-        int_fallback_seen: set = set()
-        total_non_null = mapped_count = unmapped_rows = int_fallback_count = 0
+        empty_label, empty_label_choice = _empty_label_with_choice(mapping, chosen_col)
+        stats = _MappingStats()
+        mapped_vals = _map_values(src_vals, mapping, empty_label, stats)
 
-        for v in src_vals:
-            if v is None:
-                mapped_vals.append(None)
-                continue
-            s = str(v).strip()
-            total_non_null += 1
-
-            if s == "":
-                found = empty_label
-                mapped_vals.append(found if found is not None else s)
-                if found is not None:
-                    mapped_count += 1
-                else:
-                    unmapped_rows += 1
-                    unmapped_seen.add(s)
-                continue
-
-            found = None
-            for variant in (s, s.upper(), s.zfill(2)):
-                if variant in mapping:
-                    found = mapping[variant]
-                    break
-            if found is None:
-                try:
-                    found = mapping.get(int(s))
-                except (ValueError, TypeError):
-                    pass
-                if found is not None:
-                    # Only the numeric value matched (00411 -> 411): log it, so a
-                    # fixed-width code resolving through int() is never silent.
-                    int_fallback_count += 1
-                    int_fallback_seen.add(s)
-            if found is None:
-                found = lower_map.get(s.lower())
-
-            mapped_vals.append(found if found is not None else s)
-            if found is not None:
-                mapped_count += 1
-            else:
-                unmapped_rows += 1
-                unmapped_seen.add(s)
-
-        try:
-            result_df = result_df.with_columns(pl.Series(mapped_vals).alias(chosen_col))
-        except (TypeError, pl.exceptions.PolarsError) as e:
-            logger.debug(
-                "outcome=retry step=variable_mapping column=%s error=%s: cast naar String",
-                chosen_col, type(e).__name__,
-            )
-            result_df = result_df.with_columns(
-                pl.Series(mapped_vals).cast(pl.Utf8).alias(chosen_col)
-            )
+        result_df = _with_mapped_column(result_df, chosen_col, mapped_vals)
         if codes is not None:
             result_df = result_df.insert_column(
                 result_df.columns.index(chosen_col) + 1, codes
@@ -1527,38 +1747,24 @@ def _apply_single_mapping(
                 f"[decoder] '{chosen_col}': codes als geheel getal in '{code_column}' "
                 f"({codes.null_count()} leeg of niet-numeriek)."
             )
-        personal_id = is_personal_id_column(chosen_col) or is_personal_id_column(
-            orig_name
+        _log_mapping_result(
+            chosen_col,
+            var_norm,
+            orig_name,
+            stats,
+            report,
+            empty_label_choice,
+            code_column if codes is not None else None,
         )
-        examples = (
-            "(voorbeelden weggelaten)" if personal_id else sorted(unmapped_seen)[:5]
-        )
-        print(
-            f"[decoder] '{chosen_col}' (orig: '{orig_name}'): "
-            f"{mapped_count}/{total_non_null} gemapt, {unmapped_rows} rij(en) niet-gemapt "
-            f"(code behouden): {examples}"
-        )
-        if int_fallback_count:
-            print(
-                f"[decoder] '{chosen_col}': {int_fallback_count} waarde(n) alleen via "
-                f"numerieke sleutel gemapt, bijv. {sorted(int_fallback_seen)[:5]}"
-            )
-        if report is not None:
-            report.record_mapping(
-                chosen_col,
-                orig_name or var_norm,
-                mapped_count,
-                total_non_null,
-                unmapped_seen,
-                int_fallback_count,
-                int_fallback_seen,
-                unmapped_rows=unmapped_rows,
-                empty_label_choice=empty_label_choice,
-                code_column=code_column if codes is not None else None,
-            )
-    except Exception as e:  # catch-all: one failed mapping leaves the column unmapped, not the run
+    except (
+        Exception
+    ) as e:  # catch-all: one failed mapping leaves the column unmapped, not the run
         log_failed(
-            logger, "variable_mapping", e, file=_report_file(report), column=chosen_col,
+            logger,
+            "variable_mapping",
+            e,
+            file=_report_file(report),
+            column=chosen_col,
             detail=f"[decoder] Fout bij mapping voor {var_norm}",
         )
         if report is not None:
