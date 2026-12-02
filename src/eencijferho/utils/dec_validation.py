@@ -151,8 +151,8 @@ def parse_dec_mapping(dec_txt_path: str | Path) -> dict[str, dict[str, Any]]:
             i += 2
             continue
 
-        block = _parse_decoding_block(lines, i) if current_dec else None
-        if block is None:
+        block = _parse_decoding_block(lines, i) if current_dec is not None else None
+        if current_dec is None or block is None:
             i += 1
             continue
         spec, i = block
