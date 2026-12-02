@@ -21,26 +21,27 @@ Public API:
         Writes a consolidated variable_metadata.json from all input text files.
 """
 
-import os
+import datetime
 import json
 import logging
+import os
 import re
-import datetime
+from typing import Any
 
 import polars as pl
 import xlsxwriter
 from rich.console import Console
-from typing import Any
+
+from eencijferho.config import FIELD_WIDTH_HEADER, START_POSITION_HEADER
+from eencijferho.io.decorators import with_storage
+from eencijferho.io.text_encoding import DescriptionEncodingError, read_description_text
+from eencijferho.utils.run_log import log_failed, log_unexpected
 
 from .dec_layouts import (
     INFERRED_LAYOUT_NOTE,
     SUPPLEMENTARY_LAYOUT_FILENAME,
     supplementary_tables,
 )
-from .parse_metadata import parse_metadata_file
-from eencijferho.io.decorators import with_storage
-from eencijferho.io.text_encoding import DescriptionEncodingError, read_description_text
-from eencijferho.utils.run_log import log_failed, log_unexpected
 
 _console = Console()
 logger = logging.getLogger(__name__)
@@ -128,9 +129,15 @@ def _read_description(storage, path: str) -> str | None:
         return read_description_text(storage, path)
     except DescriptionEncodingError:
         raise
-    except Exception as e:  # catch-all: any storage backend error; the file yields no tables
+    except (
+        Exception
+    ) as e:  # catch-all: any storage backend error; the file yields no tables
         log_failed(
-            logger, "description_read", e, file=path, show_message=True,
+            logger,
+            "description_read",
+            e,
+            file=path,
+            show_message=True,
             detail=f"Error reading {path}",
         )
         return None
@@ -167,12 +174,14 @@ def _parse_tables(lines: list[str]) -> list[dict]:
             if not line.strip():
                 found = False
                 decoding_variables = _extract_decoding_variables(lines, i + 1)
-                all_tables.append({
-                    "table_number": tables_found,
-                    "table_title": table_title,
-                    "content": table_content,
-                    "decoding_variables": decoding_variables,
-                })
+                all_tables.append(
+                    {
+                        "table_number": tables_found,
+                        "table_title": table_title,
+                        "content": table_content,
+                        "decoding_variables": decoding_variables,
+                    }
+                )
                 table_content = []
                 continue
             table_content.append(line)
@@ -181,12 +190,14 @@ def _parse_tables(lines: list[str]) -> list[dict]:
         decoding_variables = _extract_decoding_variables(
             lines, table_start_idx + len(table_content)
         )
-        all_tables.append({
-            "table_number": tables_found,
-            "table_title": table_title,
-            "content": table_content,
-            "decoding_variables": decoding_variables,
-        })
+        all_tables.append(
+            {
+                "table_number": tables_found,
+                "table_title": table_title,
+                "content": table_content,
+                "decoding_variables": decoding_variables,
+            }
+        )
 
     return all_tables
 
@@ -231,7 +242,6 @@ def extract_tables_from_txt(txt_file: str, json_output_folder: str) -> str | Non
     if not all_tables:
         return None
     return _save_tables_json(all_tables, txt_file, json_output_folder)
-
 
 
 _DEC_TITLE_RE = re.compile(r"Dec_[\w-]+\.asc", re.IGNORECASE)
@@ -290,15 +300,18 @@ def _write_supplementary_layouts(
 
     if not tables:
         return None
-    json_path = os.path.join(json_output_folder, f"{SUPPLEMENTARY_LAYOUT_FILENAME}.json")
-    storage.write_json({"filename": SUPPLEMENTARY_LAYOUT_FILENAME, "tables": tables}, json_path)
+    json_path = os.path.join(
+        json_output_folder, f"{SUPPLEMENTARY_LAYOUT_FILENAME}.json"
+    )
+    storage.write_json(
+        {"filename": SUPPLEMENTARY_LAYOUT_FILENAME, "tables": tables}, json_path
+    )
     return json_path
 
 
 @with_storage
 def process_txt_folder(
-    storage,
-    input_folder: str, json_output_folder: str = "data/00-metadata/json"
+    storage, input_folder: str, json_output_folder: str = "data/00-metadata/json"
 ) -> list[str]:
     """
     Finds all .txt files containing 'Bestandsbeschrijving' in the root directory and extracts tables from them.
@@ -433,7 +446,7 @@ def write_variable_metadata(
     try:
         from .parse_metadata import parse_metadata_file
     except ImportError:
-        _console.print(f"[red]Error importing canonical parser for variable metadata")
+        _console.print("[red]Error importing canonical parser for variable metadata")
         return
 
     txt_files = storage.list_files(f"{input_dir}/**/Bestandsbeschrijving*.txt")
@@ -455,9 +468,15 @@ def write_variable_metadata(
                     seen_names.add(name)
         except DescriptionEncodingError:
             raise
-        except Exception as e:  # catch-all: one unparsable description must not stop the others
+        except (
+            Exception
+        ) as e:  # catch-all: one unparsable description must not stop the others
             log_failed(
-                logger, "variable_metadata_parse", e, file=txt_file, show_message=True,
+                logger,
+                "variable_metadata_parse",
+                e,
+                file=txt_file,
+                show_message=True,
                 detail=f"Parser failed for {txt_file}",
             )
 
@@ -467,7 +486,7 @@ def write_variable_metadata(
             f"[blue]Consolidated {len(all_vars)} variables from {len(txt_files)} files into {output_path}"
         )
     else:
-        _console.print(f"[yellow]No variables found in any file! Did parsing fail?")
+        _console.print("[yellow]No variables found in any file! Did parsing fail?")
     return
 
 
@@ -492,14 +511,14 @@ def _parse_data_line(
       2. Normal data line parsed by character position.
     """
     # Case 1: line repeats both header keywords
-    if "Startpositie" in line and "Aantal posities" in line:
-        modified = line.replace("Startpositie", "|Startpositie")
-        modified = modified.replace("Aantal posities", "|Aantal posities|")
+    if START_POSITION_HEADER in line and FIELD_WIDTH_HEADER in line:
+        modified = line.replace(START_POSITION_HEADER, f"|{START_POSITION_HEADER}")
+        modified = modified.replace(FIELD_WIDTH_HEADER, f"|{FIELD_WIDTH_HEADER}|")
         parts = modified.split("|")
         if len(parts) >= 3:
             field_name = parts[0].strip()
-            start_str = parts[1].replace("Startpositie", "").strip()
-            aantal_str = parts[2].replace("Aantal posities", "").strip()
+            start_str = parts[1].replace(START_POSITION_HEADER, "").strip()
+            aantal_str = parts[2].replace(FIELD_WIDTH_HEADER, "").strip()
             comment = parts[3].strip() if len(parts) > 3 else ""
             if field_name and start_str.isdigit() and aantal_str.isdigit():
                 return field_name, int(start_str), int(aantal_str), comment
@@ -514,7 +533,8 @@ def _parse_data_line(
         (j for j in range(start_pos_index, len(line)) if line[j].isdigit()), None
     )
     field_name = (
-        line[:pos_start].rstrip() if pos_start is not None
+        line[:pos_start].rstrip()
+        if pos_start is not None
         else line[:start_pos_index].rstrip()
     )
 
@@ -561,7 +581,7 @@ def _build_table_rows(
     and valid_content_lines counts successfully parsed data rows.
     """
     rows: list[list[Any]] = [
-        ["ID", "Naam", "Startpositie", "Aantal posities", "Opmerking"]
+        ["ID", "Naam", START_POSITION_HEADER, FIELD_WIDTH_HEADER, "Opmerking"]
     ]
     valid_content_lines = 0
     row_id = 1
@@ -571,9 +591,7 @@ def _build_table_rows(
             continue
         parsed = _parse_data_line(line, start_pos_index, aantal_pos_index)
         if parsed is None:
-            _console.print(
-                f"[yellow]Skipping row: could not parse line: {line[:80]!r}"
-            )
+            _console.print(f"[yellow]Skipping row: could not parse line: {line[:80]!r}")
             continue
         field_name, start_pos, aantal_pos, comment = parsed
         rows.append([row_id, field_name, start_pos, aantal_pos, comment])
@@ -661,13 +679,23 @@ def extract_excel_from_json(
         data = storage.read_json(json_file)
     except json.JSONDecodeError as e:
         log_failed(
-            logger, "json_load", e, file=json_file, show_message=True,
+            logger,
+            "json_load",
+            e,
+            file=json_file,
+            show_message=True,
             detail=f"Error decoding JSON {json_file}",
         )
         return [], 0, 0
-    except Exception as e:  # catch-all: any storage backend error; the file yields no Excel files
+    except (
+        Exception
+    ) as e:  # catch-all: any storage backend error; the file yields no Excel files
         log_failed(
-            logger, "json_load", e, file=json_file, show_message=True,
+            logger,
+            "json_load",
+            e,
+            file=json_file,
+            show_message=True,
             detail=f"Error opening file {json_file}",
         )
         return [], 0, 0
@@ -712,14 +740,14 @@ def extract_excel_from_json(
             table_result["output_file"] = output_filename
 
             header = content_array[0]
-            if "Startpositie" not in header or "Aantal posities" not in header:
+            if START_POSITION_HEADER not in header or FIELD_WIDTH_HEADER not in header:
                 table_result["status"] = "Skipped"
                 table_result["notes"] = "Missing required headers"
                 results.append(table_result)
                 continue
 
-            start_pos_index = header.find("Startpositie")
-            aantal_pos_index = header.find("Aantal posities")
+            start_pos_index = header.find(START_POSITION_HEADER)
+            aantal_pos_index = header.find(FIELD_WIDTH_HEADER)
             if start_pos_index == -1 or aantal_pos_index == -1:
                 table_result["status"] = "Skipped"
                 table_result["notes"] = "Could not locate positions for header columns"
@@ -746,7 +774,9 @@ def extract_excel_from_json(
                 )
 
             try:
-                df_row_count = _write_table_excel(rows, decoding_variables, output_path, storage=storage)
+                df_row_count = _write_table_excel(
+                    rows, decoding_variables, output_path, storage=storage
+                )
                 if df_row_count != valid_content_lines:
                     _console.print(
                         f"[yellow]Warning: Row count mismatch for table {table_title}."
@@ -769,16 +799,24 @@ def extract_excel_from_json(
                 results.append(table_result)
             except Exception as e:  # catch-all: one table that cannot be written must not stop the others
                 log_failed(
-                    logger, "excel_write", e, file=output_filename, show_message=True,
+                    logger,
+                    "excel_write",
+                    e,
+                    file=output_filename,
+                    show_message=True,
                     detail=f"Error writing table {table_title}",
                 )
                 table_result["status"] = "Error"
-                table_result["notes"] = f"Error: {str(e)}"
+                table_result["notes"] = f"Error: {e!s}"
                 results.append(table_result)
 
     except Exception as e:  # catch-all: keep the tables written so far and report them
         log_unexpected(
-            logger, "excel_extract", e, file=json_file, show_message=True,
+            logger,
+            "excel_extract",
+            e,
+            file=json_file,
+            show_message=True,
             detail=f"Error during processing of {json_file}",
         )
         return results, files_created, total_tables
@@ -843,14 +881,14 @@ def get_fwf_params(txt_file: str, table_index: int = 0) -> dict:
         raise ValueError(f"Tabel {table_index} heeft geen inhoud in {txt_file}")
 
     header = content[0]
-    if "Startpositie" not in header or "Aantal posities" not in header:
+    if START_POSITION_HEADER not in header or FIELD_WIDTH_HEADER not in header:
         raise ValueError(
             f"Tabel {table_index} mist de verwachte kolomkoppen "
             f"'Startpositie' / 'Aantal posities' in {txt_file}"
         )
 
-    start_pos_index = header.find("Startpositie")
-    aantal_pos_index = header.find("Aantal posities")
+    start_pos_index = header.find(START_POSITION_HEADER)
+    aantal_pos_index = header.find(FIELD_WIDTH_HEADER)
 
     names: list[str] = []
     colspecs: list[tuple[int, int]] = []
@@ -948,7 +986,8 @@ def process_json_folder(
 
     # Find all JSON files in the folder, but ignore the generated variable metadata
     json_files = [
-        f for f in storage.list_files(f"{json_input_folder}/**/*.json")
+        f
+        for f in storage.list_files(f"{json_input_folder}/**/*.json")
         if not f.endswith("variable_metadata.json")
     ]
 
@@ -958,7 +997,7 @@ def process_json_folder(
         log_data["message"] = "No JSON files found"
         storage.write_json(log_data, timestamped_log_file)
         storage.write_json(log_data, latest_log_file)
-        return None
+        return
 
     total_excel_files = 0
     processed_json_files = 0
@@ -1010,10 +1049,10 @@ def process_json_folder(
             f"[yellow]Warning: {total_row_mismatches} tables had row count mismatches. Check logs for details."
         )
     else:
-        _console.print(f"[green]All tables passed row count verification")
+        _console.print("[green]All tables passed row count verification")
 
     _console.print(
         f"[blue]Log saved to: {os.path.basename(latest_log_file)} and {os.path.basename(timestamped_log_file)} in {log_folder}"
     )
 
-    return None
+    return

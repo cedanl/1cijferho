@@ -12,6 +12,7 @@ No Streamlit dependency - safe to use in any Python environment.
 import os
 from dataclasses import dataclass, field
 
+
 def validate_safe_path(path: str, base_dir: str = ".") -> str:
     """Validate that path is within base_dir to prevent path traversal attacks."""
     real_path = os.path.realpath(path)
@@ -20,6 +21,7 @@ def validate_safe_path(path: str, base_dir: str = ".") -> str:
     if not real_path.startswith(real_base + os.sep) and real_path != real_base:
         raise ValueError(f"Path traversal attempt detected: {path}")
     return path
+
 
 @dataclass
 class OutputConfig:
@@ -77,17 +79,23 @@ class OutputConfig:
 
         invalid_variants = set(self.variants) - valid_variants
         if invalid_variants:
-            raise ValueError(f"Ongeldige variants: {invalid_variants}. Toegestaan: {valid_variants}")
+            raise ValueError(
+                f"Ongeldige variants: {invalid_variants}. Toegestaan: {valid_variants}"
+            )
 
         if "enriched" in self.variants and "decoded" not in self.variants:
             raise ValueError("'enriched' vereist dat 'decoded' ook in variants staat.")
 
         invalid_formats = set(self.formats) - valid_formats
         if invalid_formats:
-            raise ValueError(f"Ongeldige formats: {invalid_formats}. Toegestaan: {valid_formats}")
+            raise ValueError(
+                f"Ongeldige formats: {invalid_formats}. Toegestaan: {valid_formats}"
+            )
 
         if self.column_casing not in valid_casing:
-            raise ValueError(f"Ongeldige column_casing: '{self.column_casing}'. Toegestaan: {valid_casing}")
+            raise ValueError(
+                f"Ongeldige column_casing: '{self.column_casing}'. Toegestaan: {valid_casing}"
+            )
 
         if self.bsn_mapping_file is not None:
             if not self.bsn_mapping_right_on:
@@ -99,6 +107,11 @@ class OutputConfig:
 # Output file suffixes (used across multiple modules)
 DECODED_SUFFIX: str = "_decoded.csv"
 ENRICHED_SUFFIX: str = "_enriched.csv"
+
+# Column headings of a layout table in a DUO bestandsbeschrijving, also the
+# column names of the Excel layout files the extractor writes.
+START_POSITION_HEADER: str = "Startpositie"
+FIELD_WIDTH_HEADER: str = "Aantal posities"
 
 # DUO column names as they appear in raw output files (before snake_case conversion).
 # Centralised here so translator and any future code share one source of truth.
@@ -113,8 +126,12 @@ DEFAULT_DEMO_MODE: bool = True
 DATA_DIR: str = "data"
 
 # Directory constants (based on default demo mode)
-INPUT_DIR: str = f"{DATA_DIR}/01-input/DEMO" if DEFAULT_DEMO_MODE else f"{DATA_DIR}/01-input"
-OUTPUT_DIR: str = f"{DATA_DIR}/02-output/DEMO" if DEFAULT_DEMO_MODE else f"{DATA_DIR}/02-output"
+INPUT_DIR: str = (
+    f"{DATA_DIR}/01-input/DEMO" if DEFAULT_DEMO_MODE else f"{DATA_DIR}/01-input"
+)
+OUTPUT_DIR: str = (
+    f"{DATA_DIR}/02-output/DEMO" if DEFAULT_DEMO_MODE else f"{DATA_DIR}/02-output"
+)
 DECODER_INPUT_DIR: str = f"{DATA_DIR}/01-input"
 METADATA_DIR: str = f"{DATA_DIR}/00-metadata"
 

@@ -17,6 +17,8 @@ The tables use the same JSON shape as the tables that
 export, validation, matching, conversion) handle them unchanged.
 """
 
+from eencijferho.config import FIELD_WIDTH_HEADER, START_POSITION_HEADER
+
 # Name of the JSON (and prefix of the Excel files) written for these layouts.
 # It must not match ``Bestandsbeschrijving_Dec-bestanden*``: that glob selects
 # the DUO Dec JSON elsewhere in the pipeline.
@@ -28,7 +30,7 @@ INFERRED_LAYOUT_NOTE = (
     "DUO publiceert geen bestandsbeschrijving voor dit bestand."
 )
 
-_HEADER = " " * 45 + "Startpositie  Aantal posities"
+_HEADER = " " * 45 + f"{START_POSITION_HEADER}  {FIELD_WIDTH_HEADER}"
 
 # (name, start position, width, remark) per field. A "}" remark marks the
 # fields that together form the key, as in the DUO descriptions.
