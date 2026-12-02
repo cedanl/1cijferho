@@ -60,4 +60,4 @@ Leg dit voor in je instelling bij de privacyfunctionaris.
 
 ## Demo-gegevens
 
-De map `data/01-input/DEMO/` is bedoeld om de tool uit te proberen. Het DEMO-koppelbestand `data/koppeling_bsn_studentnummer_DEMO.csv` bevat een fictief studentnummer voor elk BSN in de DEMO-bestanden. Zie het [voorbeeld met DEMO-gegevens](voorbeeld-demo.md).
+De map `data/01-input/DEMO/` is bedoeld om de tool uit te proberen. Het DEMO-koppelbestand `data/koppeling_bsn_studentnummer_DEMO.csv` bevat een fictief studentnummer voor elk BSN in de DEMO-bestanden. Zie het [voorbeeld met DEMO-gegevens](voorbeeld-demo.md). De bestanden in `data/01-input/DEMO/` zijn fictief.

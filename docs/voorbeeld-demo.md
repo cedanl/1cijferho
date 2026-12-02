@@ -11,7 +11,7 @@ In vijf stappen van invoerbestand naar uitvoer, met de DEMO-map uit de repositor
 
 ## Stap 1: kijk wat er in de invoer staat
 
-`data/01-input/DEMO/` bevat een EV-bestand (`EV299XX24_DEMO.asc`), een VAKHAVW-bestand, bestandsbeschrijvingen (`.txt`) en Dec-tabellen (`Dec_*.asc`). Het EV-bestand heeft 43.663 regels: één per inschrijving.
+`data/01-input/DEMO/` bevat een EV-bestand (`EV299XX24_DEMO.asc`), een VAKHAVW-bestand, bestandsbeschrijvingen (`.txt`) en Dec-tabellen (`Dec_*.asc`). Het EV-bestand heeft 43.663 regels: één per inschrijving. De bestanden in `data/01-input/DEMO/` zijn fictief.
 
 ## Stap 2: draai de pipeline
 
