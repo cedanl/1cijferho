@@ -1,14 +1,12 @@
-import contextlib
-import glob
-import io
-import json
-import os
-from typing import Any
-
 import streamlit as st
-
-import eencijferho.utils.converter_match as cm
+import os
+import glob
+import json
 import eencijferho.utils.extractor_validation as ex_val
+import eencijferho.utils.converter_match as cm
+import io
+import contextlib
+from typing import Any
 from config import get_input_dir, get_metadata_dir
 
 
@@ -19,9 +17,7 @@ def get_metadata_files() -> list[str]:
     metadata_dir = get_metadata_dir()
     if not os.path.exists(metadata_dir):
         return []
-    return sorted(
-        [os.path.basename(f) for f in glob.glob(os.path.join(metadata_dir, "*.xlsx"))]
-    )
+    return sorted([os.path.basename(f) for f in glob.glob(os.path.join(metadata_dir, "*.xlsx"))])
 
 
 def _xlsx_failure_details(issues: dict[str, Any]) -> str:
@@ -109,20 +105,14 @@ def _load_matching_failures(log_file: str) -> list[dict[str, Any]]:
     return failures
 
 
-def load_validation_logs() -> tuple[
-    list[dict[str, Any]] | None, list[dict[str, Any]] | None
-]:
+def load_validation_logs() -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
     """Load the latest validation logs and return failure information"""
     logs_dir = os.path.join(get_metadata_dir(), "logs")
     if not os.path.exists(logs_dir):
         return None, None
 
-    xlsx_log_files = glob.glob(
-        os.path.join(logs_dir, "*xlsx_validation_log_latest.json")
-    )
-    matching_log_files = glob.glob(
-        os.path.join(logs_dir, "*file_matching_log_latest.json")
-    )
+    xlsx_log_files = glob.glob(os.path.join(logs_dir, "*xlsx_validation_log_latest.json"))
+    matching_log_files = glob.glob(os.path.join(logs_dir, "*file_matching_log_latest.json"))
 
     xlsx_failures = _load_xlsx_failures(xlsx_log_files[0]) if xlsx_log_files else []
     matching_failures = (
@@ -132,11 +122,11 @@ def load_validation_logs() -> tuple[
 
 
 def clear_console_log() -> None:
-    if "validate_console_log" in st.session_state:
-        del st.session_state["validate_console_log"]
+    if 'validate_console_log' in st.session_state:
+        del st.session_state['validate_console_log']
 
 
-if "page_initialized" not in st.session_state:
+if 'page_initialized' not in st.session_state:
     clear_console_log()
     st.session_state.page_initialized = True
 
@@ -146,14 +136,11 @@ if "page_initialized" not in st.session_state:
 # -----------------------------------------------------------------------------
 st.markdown('<span class="step-badge">Stap 2 van 3</span>', unsafe_allow_html=True)
 st.title("Metadata valideren")
-st.markdown(
-    """
+st.markdown("""
 <div class="page-intro">
     Controleer de geëxtraheerde Excel-bestanden op fouten en koppel ze aan de bijbehorende hoofd- en dec-bestanden.
 </div>
-""",
-    unsafe_allow_html=True,
-)
+""", unsafe_allow_html=True)
 
 with st.expander("Wat doet deze stap precies?"):
     st.markdown("""
@@ -179,29 +166,18 @@ else:
     # Warn before action button
     _logs_dir_pre = os.path.join(get_metadata_dir(), "logs")
     if os.path.exists(_logs_dir_pre) and os.listdir(_logs_dir_pre):
-        st.warning(
-            "⚠️ Er zijn al eerder validatieresultaten aanwezig. Een nieuwe validatie overschrijft deze."
-        )
+        st.warning("⚠️ Er zijn al eerder validatieresultaten aanwezig. Een nieuwe validatie overschrijft deze.")
 
     logs_dir = os.path.join(get_metadata_dir(), "logs")
     validation_complete = False
     if os.path.exists(logs_dir):
-        xlsx_log_files = glob.glob(
-            os.path.join(logs_dir, "*xlsx_validation_log_latest.json")
-        )
-        matching_log_files = glob.glob(
-            os.path.join(logs_dir, "*file_matching_log_latest.json")
-        )
+        xlsx_log_files = glob.glob(os.path.join(logs_dir, "*xlsx_validation_log_latest.json"))
+        matching_log_files = glob.glob(os.path.join(logs_dir, "*file_matching_log_latest.json"))
         validation_complete = len(xlsx_log_files) > 0 and len(matching_log_files) > 0
 
     col1, col2 = st.columns(2)
     with col1:
-        validate_clicked = st.button(
-            "Validatie starten",
-            type="primary",
-            use_container_width=True,
-            key="validate_btn",
-        )
+        validate_clicked = st.button("Validatie starten", type="primary", use_container_width=True, key="validate_btn")
     with col2:
         next_page_clicked = st.button(
             "Ga door naar stap 3 →",
@@ -218,23 +194,15 @@ else:
     xlsx_failures, matching_failures = load_validation_logs()
 
     if xlsx_failures:
-        with st.expander(
-            f"{len(xlsx_failures)} validatiefout(en) gevonden — klik om te bekijken"
-        ):
+        with st.expander(f"{len(xlsx_failures)} validatiefout(en) gevonden — klik om te bekijken"):
             for failure in xlsx_failures:
                 st.markdown(f"**`{failure['file']}`** — {failure['details']}")
 
     if matching_failures:
-        unmatched_count = len(
-            [f for f in matching_failures if "gekoppeld" in f["type"]]
-        )
-        with st.expander(
-            f"{unmatched_count} bestand(en) konden niet worden gekoppeld — klik om te bekijken"
-        ):
+        unmatched_count = len([f for f in matching_failures if 'gekoppeld' in f['type']])
+        with st.expander(f"{unmatched_count} bestand(en) konden niet worden gekoppeld — klik om te bekijken"):
             for failure in matching_failures:
-                st.markdown(
-                    f"**{failure['type']}:** `{failure['file']}` — {failure['details']}"
-                )
+                st.markdown(f"**{failure['type']}:** `{failure['file']}` — {failure['details']}")
 
     # Validation Logic
     if validate_clicked:
@@ -245,22 +213,16 @@ else:
             try:
                 metadata_dir = get_metadata_dir()
                 logs_dir_val = os.path.join(metadata_dir, "logs")
-                validation_log_path = os.path.join(
-                    logs_dir_val, "(3)_xlsx_validation_log_latest.json"
-                )
+                validation_log_path = os.path.join(logs_dir_val, "(3)_xlsx_validation_log_latest.json")
 
                 st.session_state.validate_console_log += "Validatie gestart...\n"
-                st.session_state.validate_console_log += (
-                    "Metadata-bestanden valideren...\n"
-                )
+                st.session_state.validate_console_log += "Metadata-bestanden valideren...\n"
 
                 captured_output = io.StringIO()
                 with contextlib.redirect_stdout(captured_output):
                     ex_val.validate_metadata_folder(metadata_folder=metadata_dir)
                 st.session_state.validate_console_log += captured_output.getvalue()
-                st.session_state.validate_console_log += (
-                    "✅ Metadata-validatie voltooid\n"
-                )
+                st.session_state.validate_console_log += "✅ Metadata-validatie voltooid\n"
 
                 st.session_state.validate_console_log += "Bestanden koppelen...\n"
                 captured_output = io.StringIO()
@@ -268,27 +230,19 @@ else:
                     cm.match_files(get_input_dir(), log_path=validation_log_path)
                 st.session_state.validate_console_log += captured_output.getvalue()
                 st.session_state.validate_console_log += "✅ Bestanden gekoppeld\n"
-                st.session_state.validate_console_log += (
-                    "✅ Validatie succesvol afgerond\n"
-                )
+                st.session_state.validate_console_log += "✅ Validatie succesvol afgerond\n"
 
-                st.success(
-                    "✅ **Validatie voltooid.** Ga door naar stap 3 om de conversie te starten."
-                )
+                st.success("✅ **Validatie voltooid.** Ga door naar stap 3 om de conversie te starten.")
                 st.rerun()
 
             except Exception as e:
-                st.session_state.validate_console_log += f"❌ Fout: {e!s}\n"
-                st.error(
-                    "❌ **Validatie mislukt.** Bekijk het console log hieronder voor details."
-                )
+                st.session_state.validate_console_log += f"❌ Fout: {str(e)}\n"
+                st.error("❌ **Validatie mislukt.** Bekijk het console log hieronder voor details.")
                 with st.expander("Technische foutdetails"):
                     st.code(str(e))
 
     # Console Log
-    _log_has_content = "validate_console_log" in st.session_state and bool(
-        st.session_state.validate_console_log
-    )
+    _log_has_content = 'validate_console_log' in st.session_state and bool(st.session_state.validate_console_log)
     with st.expander("Console Log", expanded=_log_has_content):
         if _log_has_content:
             st.code(st.session_state.validate_console_log, language=None)

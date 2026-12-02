@@ -1,5 +1,4 @@
 from eencijferho.config import DECODED_SUFFIX, ENRICHED_SUFFIX
-
 # -----------------------------------------------------------------------------
 # Organization: CEDA
 # License: MIT
@@ -337,16 +336,11 @@ def validate_with_dec_files(
     }
 
     try:
-        df = pl.read_csv(
-            main_csv_path, separator=";", encoding="utf-8", infer_schema_length=0
-        )
+        df = pl.read_csv(main_csv_path, separator=";", encoding="utf-8", infer_schema_length=0)
     except (OSError, ValueError, pl.exceptions.PolarsError) as e:
         # A CSV read error can quote cell values: the run log gets the type only.
         log_failed(
-            logger,
-            "dec_validation",
-            e,
-            file=str(main_csv_path),
+            logger, "dec_validation", e, file=str(main_csv_path),
             detail=f"DEC validatie: {Path(main_csv_path).name} niet leesbaar",
         )
         results["load_error"] = str(e)
@@ -390,8 +384,7 @@ def validate_with_dec_files_folder(
     summary: dict[str, Any] = {}
 
     main_csvs = [
-        f
-        for f in output_dir.glob("*.csv")
+        f for f in output_dir.glob("*.csv")
         if not f.name.startswith("Dec_")
         and not f.name.endswith(DECODED_SUFFIX)
         and not f.name.endswith(ENRICHED_SUFFIX)
@@ -420,12 +413,10 @@ def read_dec_validation_log(log_path: str | Path) -> list[dict[str, Any]]:
     for fname, file_results in data.get("details", {}).items():
         for col in file_results.get("column_results", []):
             if col.get("status") == "failed":
-                failures.append(
-                    {
-                        "file": fname,
-                        "column": col["column"],
-                        "dec_file": col.get("dec_file", ""),
-                        "invalid_values": col["invalid_values"],
-                    }
-                )
+                failures.append({
+                    "file": fname,
+                    "column": col["column"],
+                    "dec_file": col.get("dec_file", ""),
+                    "invalid_values": col["invalid_values"],
+                })
     return failures

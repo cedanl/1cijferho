@@ -1,5 +1,4 @@
 from eencijferho.config import DECODED_SUFFIX, ENRICHED_SUFFIX
-
 # -----------------------------------------------------------------------------
 # Organization: CEDA
 # License: MIT
@@ -122,16 +121,9 @@ def validate_column_values(
     try:
         with open(variable_metadata_path, encoding="utf-8") as f:
             variables = json.load(f)
-    except (
-        OSError,
-        ValueError,
-    ) as e:  # ValueError: JSONDecodeError, UnicodeDecodeError
+    except (OSError, ValueError) as e:  # ValueError: JSONDecodeError, UnicodeDecodeError
         log_failed(
-            logger,
-            "value_validation",
-            e,
-            file=str(variable_metadata_path),
-            show_message=True,
+            logger, "value_validation", e, file=str(variable_metadata_path), show_message=True,
             detail=f"Kolomwaarden validatie: {Path(variable_metadata_path).name} niet leesbaar",
         )
         results["load_error"] = str(e)
@@ -140,22 +132,15 @@ def validate_column_values(
 
     lookup = _build_lookup(variables)
     if not lookup:
-        results["warning"] = (
-            "No columns with concrete allowed values found in metadata."
-        )
+        results["warning"] = "No columns with concrete allowed values found in metadata."
         return True, results
 
     try:
-        df = pl.read_csv(
-            data_file_path, separator=";", encoding="utf-8", infer_schema_length=0
-        )
+        df = pl.read_csv(data_file_path, separator=";", encoding="utf-8", infer_schema_length=0)
     except (OSError, ValueError, pl.exceptions.PolarsError) as e:
         # A CSV read error can quote cell values: the run log gets the type only.
         log_failed(
-            logger,
-            "value_validation",
-            e,
-            file=str(data_file_path),
+            logger, "value_validation", e, file=str(data_file_path),
             detail=f"Kolomwaarden validatie: {Path(data_file_path).name} niet leesbaar",
         )
         results["load_error"] = str(e)
@@ -215,8 +200,7 @@ def validate_column_values_folder(
     summary: dict[str, Any] = {}
 
     csv_files = [
-        f
-        for f in output_dir.glob("*.csv")
+        f for f in output_dir.glob("*.csv")
         if not f.name.endswith(DECODED_SUFFIX) and not f.name.endswith(ENRICHED_SUFFIX)
     ]
 
@@ -243,11 +227,9 @@ def read_value_validation_log(log_path: str | Path) -> list[dict[str, Any]]:
     for fname, file_results in data.get("details", {}).items():
         for col in file_results.get("column_results", []):
             if col.get("status") == "failed":
-                failures.append(
-                    {
-                        "file": fname,
-                        "column": col["column"],
-                        "invalid_values": col["invalid_values"],
-                    }
-                )
+                failures.append({
+                    "file": fname,
+                    "column": col["column"],
+                    "invalid_values": col["invalid_values"],
+                })
     return failures

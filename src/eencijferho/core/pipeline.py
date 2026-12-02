@@ -4,18 +4,17 @@ Modular pipeline orchestrator: conversion → decoding → validation → BSN tr
 
 import logging
 import os
+from eencijferho.config import OutputConfig, DECODED_SUFFIX, ENRICHED_SUFFIX
+import polars as pl
+from eencijferho.core import converter, decoder
+from eencijferho.core.decode_report import DecodeReport
+import eencijferho.utils.converter_validation as cv
+import eencijferho.utils.compressor as co
+import eencijferho.utils.converter_headers as ch
+import eencijferho.utils.translator as tr
 from collections.abc import Callable
 from typing import Any
 
-import polars as pl
-
-import eencijferho.utils.compressor as co
-import eencijferho.utils.converter_headers as ch
-import eencijferho.utils.converter_validation as cv
-import eencijferho.utils.translator as tr
-from eencijferho.config import DECODED_SUFFIX, ENRICHED_SUFFIX, OutputConfig
-from eencijferho.core import converter, decoder
-from eencijferho.core.decode_report import DecodeReport
 from eencijferho.io.decorators import with_storage
 from eencijferho.utils.run_log import log_failed
 
@@ -26,31 +25,18 @@ def _is_main_csv_file(filename: str) -> bool:
     """Check if filename is a main CSV file (not already decoded/enriched)."""
     is_main_type = filename.startswith("EV") or filename.startswith("VAKHAVW")
     is_csv = filename.endswith(".csv")
-    not_processed = not (
-        filename.endswith(DECODED_SUFFIX) or filename.endswith(ENRICHED_SUFFIX)
-    )
+    not_processed = not (filename.endswith(DECODED_SUFFIX) or filename.endswith(ENRICHED_SUFFIX))
     return is_main_type and is_csv and not_processed
 
-
 def _process_enriched_file(
-    storage,
-    main_df: pl.DataFrame,
-    filepath: str,
-    filename: str,
-    log: str,
-    dec_metadata_json: str,
-    dec_tables: dict,
-    variable_metadata_json: str,
-    var_maps: dict,
-    output_config: OutputConfig,
-    dec_only_df: pl.DataFrame | None,
+    storage, main_df: pl.DataFrame, filepath: str, filename: str, log: str,
+    dec_metadata_json: str, dec_tables: dict, variable_metadata_json: str,
+    var_maps: dict, output_config: OutputConfig, dec_only_df: pl.DataFrame | None,
     vakken_metadata_json: str | None = None,
     report: DecodeReport | None = None,
 ) -> str:
     """Process and write enriched file; return updated log."""
-    normalized_cols = {
-        ch.normalize_name(ch.clean_header_name(c)) for c in main_df.columns
-    }
+    normalized_cols = {ch.normalize_name(ch.clean_header_name(c)) for c in main_df.columns}
 
     if not (var_maps and normalized_cols & set(var_maps.keys())):
         log += f"[pipeline] {filename}: geen variable_metadata mappings, _enriched overgeslagen.\n"
@@ -59,9 +45,7 @@ def _process_enriched_file(
         return log
 
     enriched_df = decoder.decode_fields(
-        main_df,
-        dec_metadata_json,
-        dec_tables,
+        main_df, dec_metadata_json, dec_tables,
         variable_metadata_path=variable_metadata_json,
         decode_columns=output_config.decode_columns,
         enrich_variables=output_config.enrich_variables,
@@ -74,15 +58,12 @@ def _process_enriched_file(
         storage.write_text(enriched_df.write_csv(separator=";"), enriched_file)
         status = "written"
     else:
-        log += (
-            f"[pipeline] {filename}: _enriched identiek aan _decoded, overgeslagen.\n"
-        )
+        log += f"[pipeline] {filename}: _enriched identiek aan _decoded, overgeslagen.\n"
         status = "skipped_identical_to_decoded"
     if report is not None:
         report.set_file_status(enriched=status)
 
     return log
-
 
 def _collect_output_files(storage, output_dir: str) -> list[dict[str, Any]]:
     """Collect and format output file information."""
@@ -93,25 +74,18 @@ def _collect_output_files(storage, output_dir: str) -> list[dict[str, Any]]:
         filename = os.path.basename(filepath)
         try:
             size = len(storage.read_bytes(filepath))
-        except (
-            Exception
-        ) as e:  # catch-all: any storage backend error; the file is listed with size 0
+        except Exception as e:  # catch-all: any storage backend error; the file is listed with size 0
             log_failed(
-                logger,
-                "output_size",
-                e,
-                file=filename,
+                logger, "output_size", e, file=filename,
                 detail=f"[pipeline] Grootte van {filename} niet te bepalen, 0 KB getoond",
             )
             size = 0
 
-        output_files.append(
-            {
-                "name": filename,
-                "size": size,
-                "size_formatted": f"{size / 1024:.1f} KB",
-            }
-        )
+        output_files.append({
+            "name": filename,
+            "size": size,
+            "size_formatted": f"{size / 1024:.1f} KB",
+        })
 
     return output_files
 
@@ -372,21 +346,17 @@ def run_turbo_convert_pipeline(
         output_config = OutputConfig()
     if metadata_dir is None:
         from eencijferho.config import METADATA_DIR
-
         metadata_dir = METADATA_DIR
     if dec_metadata_json is None:
         dec_metadata_json = _find_dec_metadata_json(storage, metadata_dir)
     logs_dir = os.path.join(metadata_dir, "logs")
     # The Vakkenbestanden JSON sits next to the Dec JSON (both from the extract step).
     vakken_metadata_json = decoder.find_vakken_metadata_json(
-        os.path.dirname(dec_metadata_json)
-        if dec_metadata_json
+        os.path.dirname(dec_metadata_json) if dec_metadata_json
         else os.path.join(metadata_dir, "json")
     )
 
-    variable_metadata_json = os.path.join(
-        metadata_dir, "json", "variable_metadata.json"
-    )
+    variable_metadata_json = os.path.join(metadata_dir, "json", "variable_metadata.json")
     # Step 1: Convert files
     _notify_status(status_callback, "⚡ Bestanden omzetten...")
     log = _convert_step(input_dir, metadata_dir, output_dir, logs_dir, output_config)
@@ -414,13 +384,11 @@ def run_turbo_convert_pipeline(
     cv.converter_validation(
         conversion_log_path=os.path.join(logs_dir, "(5)_conversion_log_latest.json"),
         matching_log_path=os.path.join(logs_dir, "(4)_file_matching_log_latest.json"),
-        output_log_path=os.path.join(
-            logs_dir, "(6)_conversion_validation_log_latest.json"
-        ),
+        output_log_path=os.path.join(logs_dir, "(6)_conversion_validation_log_latest.json"),
     )
     log += "[pipeline] Controle voltooid.\n"
     _notify_progress(progress_callback, 50)
-    # Step 3.5: link BSN to the local student ID (optional)
+    # Step 3.5: BSN → lokaal ID koppelen (optioneel)
     log += _translate_bsn_step(
         output_dir, output_config, status_callback, progress_callback
     )

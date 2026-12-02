@@ -57,7 +57,6 @@ logger = logging.getLogger(__name__)
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-
 def _read_error(exc: Exception) -> str:
     """Describe a read failure without the exception text, which may echo row values."""
     return f"{type(exc).__name__} bij het lezen"
@@ -127,9 +126,7 @@ def _scan_file(storage, filepath: str) -> dict:
 
     try:
         raw = storage.read_bytes(filepath)
-    except (
-        Exception
-    ) as exc:  # catch-all: an unreadable file is a read_error, which fails validation
+    except Exception as exc:  # catch-all: an unreadable file is a read_error, which fails validation
         log_failed(logger, "snapshot_scan", exc, file=fname)
         entry["read_error"] = _read_error(exc)
         return entry
@@ -152,9 +149,7 @@ def _scan_file(storage, filepath: str) -> dict:
         entry["row_count"] = len(df)
         entry["column_count"] = len(df.columns)
         entry["columns"] = sorted(df.columns)
-    except (
-        Exception
-    ) as exc:  # catch-all: an unreadable file is a read_error, which fails validation
+    except Exception as exc:  # catch-all: an unreadable file is a read_error, which fails validation
         log_failed(logger, "snapshot_scan", exc, file=fname)
         entry["read_error"] = _read_error(exc)
 
@@ -165,13 +160,11 @@ def _scan_file(storage, filepath: str) -> dict:
 # Public API
 # ---------------------------------------------------------------------------
 
-
 @with_storage
 def generate_snapshot(storage, output_dir: str, snapshot_path: str) -> None:
     """Scan *output_dir* and write a snapshot JSON to *snapshot_path*."""
     files = [
-        f
-        for f in storage.list_files(f"{output_dir}/*")
+        f for f in storage.list_files(f"{output_dir}/*")
         if "/metadata/" not in f and "\\metadata\\" not in f
     ]
 
@@ -274,11 +267,7 @@ def _compare_file(
 
 @with_storage
 def validate_snapshot(
-    storage,
-    output_dir: str,
-    snapshot_path: str,
-    *,
-    strict_files: bool = False,
+    storage, output_dir: str, snapshot_path: str, *, strict_files: bool = False,
 ) -> tuple[bool, list[str], list[str]]:
     """Compare *output_dir* against a saved snapshot.
 
@@ -295,20 +284,19 @@ def validate_snapshot(
     warnings: list[str] = []
 
     current_files = [
-        f
-        for f in storage.list_files(f"{output_dir}/*")
+        f for f in storage.list_files(f"{output_dir}/*")
         if "/metadata/" not in f and "\\metadata\\" not in f
     ]
-    current_map = {os.path.basename(f): f for f in current_files}
+    current_map = {
+        os.path.basename(f): f for f in current_files
+    }
     expected_names = set(expected["files"].keys())
     current_names = set(current_map.keys())
 
     for fname in sorted(expected_names - current_names):
         errors.append(f"Bestand ontbreekt: {fname}")
     for fname in sorted(current_names - expected_names):
-        (errors if strict_files else warnings).append(
-            f"Onverwacht bestand aanwezig: {fname}"
-        )
+        (errors if strict_files else warnings).append(f"Onverwacht bestand aanwezig: {fname}")
 
     snapshot_version = expected.get("snapshot_version", 1)
     for fname, exp in sorted(expected["files"].items()):
@@ -361,27 +349,17 @@ def main() -> None:  # pragma: no cover
         prog="python -m eencijferho.utils.snapshot_validator",
         description="Snapshot-gebaseerde regressievalidatie voor pipeline output.",
     )
-    parser.add_argument(
-        "--output",
-        required=True,
-        metavar="DIR",
-        help="Output directory to scan or validate",
-    )
-    parser.add_argument(
-        "--snapshot", required=True, metavar="FILE", help="Path to snapshot JSON file"
-    )
+    parser.add_argument("--output", required=True, metavar="DIR",
+                        help="Output directory to scan or validate")
+    parser.add_argument("--snapshot", required=True, metavar="FILE",
+                        help="Path to snapshot JSON file")
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument(
-        "--generate", action="store_true", help="Scan output dir and write snapshot"
-    )
-    mode.add_argument(
-        "--validate", action="store_true", help="Compare output dir against snapshot"
-    )
-    parser.add_argument(
-        "--strict-files",
-        action="store_true",
-        help="Onverwachte bestanden zijn een fout in plaats van een waarschuwing",
-    )
+    mode.add_argument("--generate", action="store_true",
+                      help="Scan output dir and write snapshot")
+    mode.add_argument("--validate", action="store_true",
+                      help="Compare output dir against snapshot")
+    parser.add_argument("--strict-files", action="store_true",
+                        help="Onverwachte bestanden zijn een fout in plaats van een waarschuwing")
     args = parser.parse_args()
 
     if args.generate:
