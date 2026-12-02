@@ -20,6 +20,91 @@ def get_metadata_files() -> list[str]:
     return sorted([os.path.basename(f) for f in glob.glob(os.path.join(metadata_dir, "*.xlsx"))])
 
 
+def _xlsx_failure_details(issues: dict[str, Any]) -> str:
+    """Short Dutch summary of the issues of one failed Excel validation."""
+    details = []
+    if issues.get("position_errors"):
+        details.append(f"{len(issues['position_errors'])} positiefout(en)")
+    if issues.get("length_mismatch"):
+        details.append("lengte komt niet overeen")
+    if issues.get("duplicates"):
+        details.append(f"{len(issues['duplicates'])} duplicaat/duplicaten")
+    return ", ".join(details) if details else "validatie mislukt"
+
+
+def _load_xlsx_failures(log_file: str) -> list[dict[str, Any]]:
+    """Failed files from the Excel validation log."""
+    failures = []
+    try:
+        with open(log_file, "r") as f:
+            xlsx_data = json.load(f)
+        for file_info in xlsx_data.get("processed_files", []):
+            if file_info.get("status") == "failed":
+                failures.append(
+                    {
+                        "file": file_info["file"],
+                        "details": _xlsx_failure_details(file_info.get("issues", {})),
+                    }
+                )
+    except (json.JSONDecodeError, FileNotFoundError) as e:
+        st.error(f"Fout bij laden van validatielog: {e}")
+    return failures
+
+
+def _file_matching_failures(file_info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Failures of one input file in the file matching log."""
+    status = file_info.get("status")
+    if status == "unmatched":
+        return [
+            {
+                "type": "Niet gekoppeld invoerbestand",
+                "file": file_info["input_file"],
+                "details": f"Geen bijpassende metadata gevonden ({file_info.get('row_count', 0)} rijen)",
+            }
+        ]
+    if status == "failed":
+        candidates = ", ".join(file_info.get("candidates", [])) or "geen"
+        return [
+            {
+                "type": "Niet eenduidig gekoppeld invoerbestand",
+                "file": file_info["input_file"],
+                "details": f"{file_info.get('error', '')} Kandidaten: {candidates}.",
+            }
+        ]
+    if status == "matched":
+        return [
+            {
+                "type": "Validatie mislukt",
+                "file": f"{file_info['input_file']} → {match['validation_file']}",
+                "details": "Metadata-validatie mislukt voor dit bestandspaar",
+            }
+            for match in file_info.get("matches", [])
+            if match.get("validation_status") == "failed"
+        ]
+    return []
+
+
+def _load_matching_failures(log_file: str) -> list[dict[str, Any]]:
+    """Unmatched, ambiguous and failed pairs from the file matching log."""
+    failures = []
+    try:
+        with open(log_file, "r") as f:
+            matching_data = json.load(f)
+        for file_info in matching_data.get("processed_files", []):
+            failures.extend(_file_matching_failures(file_info))
+        for unmatched in matching_data.get("unmatched_validation", []):
+            failures.append(
+                {
+                    "type": "Niet gekoppeld metadata-bestand",
+                    "file": unmatched["validation_file"],
+                    "details": "Geen bijpassend invoerbestand gevonden",
+                }
+            )
+    except (json.JSONDecodeError, FileNotFoundError) as e:
+        st.error(f"Fout bij laden van koppelingslog: {e}")
+    return failures
+
+
 def load_validation_logs() -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
     """Load the latest validation logs and return failure information"""
     logs_dir = os.path.join(get_metadata_dir(), "logs")
@@ -29,65 +114,10 @@ def load_validation_logs() -> tuple[list[dict[str, Any]] | None, list[dict[str, 
     xlsx_log_files = glob.glob(os.path.join(logs_dir, "*xlsx_validation_log_latest.json"))
     matching_log_files = glob.glob(os.path.join(logs_dir, "*file_matching_log_latest.json"))
 
-    xlsx_failures = []
-    matching_failures = []
-
-    if xlsx_log_files:
-        try:
-            with open(xlsx_log_files[0], 'r') as f:
-                xlsx_data = json.load(f)
-            for file_info in xlsx_data.get('processed_files', []):
-                if file_info.get('status') == 'failed':
-                    issues = file_info.get('issues', {})
-                    details = []
-                    if issues.get('position_errors'):
-                        details.append(f"{len(issues['position_errors'])} positiefout(en)")
-                    if issues.get('length_mismatch'):
-                        details.append("lengte komt niet overeen")
-                    if issues.get('duplicates'):
-                        details.append(f"{len(issues['duplicates'])} duplicaat/duplicaten")
-                    xlsx_failures.append({
-                        'file': file_info['file'],
-                        'details': ', '.join(details) if details else 'validatie mislukt'
-                    })
-        except (json.JSONDecodeError, FileNotFoundError) as e:
-            st.error(f"Fout bij laden van validatielog: {e}")
-
-    if matching_log_files:
-        try:
-            with open(matching_log_files[0], 'r') as f:
-                matching_data = json.load(f)
-            for file_info in matching_data.get('processed_files', []):
-                if file_info.get('status') == 'unmatched':
-                    matching_failures.append({
-                        'type': 'Niet gekoppeld invoerbestand',
-                        'file': file_info['input_file'],
-                        'details': f"Geen bijpassende metadata gevonden ({file_info.get('row_count', 0)} rijen)"
-                    })
-                elif file_info.get('status') == 'failed':
-                    candidates = ", ".join(file_info.get('candidates', [])) or "geen"
-                    matching_failures.append({
-                        'type': 'Niet eenduidig gekoppeld invoerbestand',
-                        'file': file_info['input_file'],
-                        'details': f"{file_info.get('error', '')} Kandidaten: {candidates}."
-                    })
-                elif file_info.get('status') == 'matched':
-                    for match in file_info.get('matches', []):
-                        if match.get('validation_status') == 'failed':
-                            matching_failures.append({
-                                'type': 'Validatie mislukt',
-                                'file': f"{file_info['input_file']} → {match['validation_file']}",
-                                'details': 'Metadata-validatie mislukt voor dit bestandspaar'
-                            })
-            for unmatched in matching_data.get('unmatched_validation', []):
-                matching_failures.append({
-                    'type': 'Niet gekoppeld metadata-bestand',
-                    'file': unmatched['validation_file'],
-                    'details': 'Geen bijpassend invoerbestand gevonden'
-                })
-        except (json.JSONDecodeError, FileNotFoundError) as e:
-            st.error(f"Fout bij laden van koppelingslog: {e}")
-
+    xlsx_failures = _load_xlsx_failures(xlsx_log_files[0]) if xlsx_log_files else []
+    matching_failures = (
+        _load_matching_failures(matching_log_files[0]) if matching_log_files else []
+    )
     return xlsx_failures, matching_failures
 
 

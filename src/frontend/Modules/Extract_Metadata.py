@@ -68,7 +68,7 @@ with st.expander("Wat doet deze stap precies?"):
 """)
 
 with st.expander("Heb ik al geëxtraheerde bestanden?"):
-    st.markdown(f"""
+    st.markdown("""
 Als u al gestructureerde bestandsbeschrijvingen heeft ontvangen, plaatst u ze direct in `data/00-metadata/`
 en slaat u deze stap over. Voer de extractie **niet** uit — bestaande bestanden worden anders overschreven.
 

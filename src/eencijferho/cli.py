@@ -52,12 +52,6 @@ def _validate_safe_path(path: str, base_dir: str = ".") -> None:
         _console.print(f"[red]Error: {e}[/red]")
         sys.exit(1)
 
-from eencijferho.core.decoder import (
-    decode_fields,
-    decode_fields_dec_only,
-    load_dec_tables_from_metadata,
-    load_variable_mappings,
-)
 from eencijferho.core.extractor import (
     process_txt_folder,
     write_variable_metadata,
@@ -70,7 +64,6 @@ from eencijferho.core.pipeline import _is_main_csv_file, run_turbo_convert_pipel
 from eencijferho.config import OutputConfig
 from eencijferho.presets import PRESET_CONFIGS
 from eencijferho.utils.converter_headers import (
-    clean_header_name,
     normalize_name,
     normalize_polars_columns,
 )
@@ -401,7 +394,7 @@ def cmd_enrich(storage, args: argparse.Namespace) -> None:
     var_maps = load_variable_mappings(variable_metadata_json)
 
     written = skipped = 0
-    for filepath in storage.list_files(f"{args.output}/*_decoded.csv"):
+    for filepath in storage.list_files(f"{args.output}/*{DECODED_SUFFIX}"):
         fname = os.path.basename(filepath)
         base = filepath.replace(DECODED_SUFFIX, ".csv")
         # Only X_decoded.csv of a main file X.csv (not e.g. X_enriched_decoded.csv).

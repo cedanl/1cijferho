@@ -38,6 +38,7 @@ from .dec_layouts import (
     supplementary_tables,
 )
 from .parse_metadata import parse_metadata_file
+from eencijferho.config import FIELD_WIDTH_HEADER, START_POSITION_HEADER
 from eencijferho.io.decorators import with_storage
 from eencijferho.io.text_encoding import DescriptionEncodingError, read_description_text
 from eencijferho.utils.run_log import log_failed, log_unexpected
@@ -433,7 +434,7 @@ def write_variable_metadata(
     try:
         from .parse_metadata import parse_metadata_file
     except ImportError:
-        _console.print(f"[red]Error importing canonical parser for variable metadata")
+        _console.print("[red]Error importing canonical parser for variable metadata")
         return
 
     txt_files = storage.list_files(f"{input_dir}/**/Bestandsbeschrijving*.txt")
@@ -467,7 +468,7 @@ def write_variable_metadata(
             f"[blue]Consolidated {len(all_vars)} variables from {len(txt_files)} files into {output_path}"
         )
     else:
-        _console.print(f"[yellow]No variables found in any file! Did parsing fail?")
+        _console.print("[yellow]No variables found in any file! Did parsing fail?")
     return
 
 
@@ -492,14 +493,14 @@ def _parse_data_line(
       2. Normal data line parsed by character position.
     """
     # Case 1: line repeats both header keywords
-    if "Startpositie" in line and "Aantal posities" in line:
-        modified = line.replace("Startpositie", "|Startpositie")
-        modified = modified.replace("Aantal posities", "|Aantal posities|")
+    if START_POSITION_HEADER in line and FIELD_WIDTH_HEADER in line:
+        modified = line.replace(START_POSITION_HEADER, f"|{START_POSITION_HEADER}")
+        modified = modified.replace(FIELD_WIDTH_HEADER, f"|{FIELD_WIDTH_HEADER}|")
         parts = modified.split("|")
         if len(parts) >= 3:
             field_name = parts[0].strip()
-            start_str = parts[1].replace("Startpositie", "").strip()
-            aantal_str = parts[2].replace("Aantal posities", "").strip()
+            start_str = parts[1].replace(START_POSITION_HEADER, "").strip()
+            aantal_str = parts[2].replace(FIELD_WIDTH_HEADER, "").strip()
             comment = parts[3].strip() if len(parts) > 3 else ""
             if field_name and start_str.isdigit() and aantal_str.isdigit():
                 return field_name, int(start_str), int(aantal_str), comment
@@ -561,7 +562,7 @@ def _build_table_rows(
     and valid_content_lines counts successfully parsed data rows.
     """
     rows: list[list[Any]] = [
-        ["ID", "Naam", "Startpositie", "Aantal posities", "Opmerking"]
+        ["ID", "Naam", START_POSITION_HEADER, FIELD_WIDTH_HEADER, "Opmerking"]
     ]
     valid_content_lines = 0
     row_id = 1
@@ -712,14 +713,14 @@ def extract_excel_from_json(
             table_result["output_file"] = output_filename
 
             header = content_array[0]
-            if "Startpositie" not in header or "Aantal posities" not in header:
+            if START_POSITION_HEADER not in header or FIELD_WIDTH_HEADER not in header:
                 table_result["status"] = "Skipped"
                 table_result["notes"] = "Missing required headers"
                 results.append(table_result)
                 continue
 
-            start_pos_index = header.find("Startpositie")
-            aantal_pos_index = header.find("Aantal posities")
+            start_pos_index = header.find(START_POSITION_HEADER)
+            aantal_pos_index = header.find(FIELD_WIDTH_HEADER)
             if start_pos_index == -1 or aantal_pos_index == -1:
                 table_result["status"] = "Skipped"
                 table_result["notes"] = "Could not locate positions for header columns"
@@ -843,14 +844,14 @@ def get_fwf_params(txt_file: str, table_index: int = 0) -> dict:
         raise ValueError(f"Tabel {table_index} heeft geen inhoud in {txt_file}")
 
     header = content[0]
-    if "Startpositie" not in header or "Aantal posities" not in header:
+    if START_POSITION_HEADER not in header or FIELD_WIDTH_HEADER not in header:
         raise ValueError(
             f"Tabel {table_index} mist de verwachte kolomkoppen "
             f"'Startpositie' / 'Aantal posities' in {txt_file}"
         )
 
-    start_pos_index = header.find("Startpositie")
-    aantal_pos_index = header.find("Aantal posities")
+    start_pos_index = header.find(START_POSITION_HEADER)
+    aantal_pos_index = header.find(FIELD_WIDTH_HEADER)
 
     names: list[str] = []
     colspecs: list[tuple[int, int]] = []
@@ -958,7 +959,7 @@ def process_json_folder(
         log_data["message"] = "No JSON files found"
         storage.write_json(log_data, timestamped_log_file)
         storage.write_json(log_data, latest_log_file)
-        return None
+        return
 
     total_excel_files = 0
     processed_json_files = 0
@@ -1010,10 +1011,8 @@ def process_json_folder(
             f"[yellow]Warning: {total_row_mismatches} tables had row count mismatches. Check logs for details."
         )
     else:
-        _console.print(f"[green]All tables passed row count verification")
+        _console.print("[green]All tables passed row count verification")
 
     _console.print(
         f"[blue]Log saved to: {os.path.basename(latest_log_file)} and {os.path.basename(timestamped_log_file)} in {log_folder}"
     )
-
-    return None

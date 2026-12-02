@@ -100,6 +100,11 @@ class OutputConfig:
 DECODED_SUFFIX: str = "_decoded.csv"
 ENRICHED_SUFFIX: str = "_enriched.csv"
 
+# Column headings of a layout table in a DUO bestandsbeschrijving, also the
+# column names of the Excel layout files the extractor writes.
+START_POSITION_HEADER: str = "Startpositie"
+FIELD_WIDTH_HEADER: str = "Aantal posities"
+
 # DUO column names as they appear in raw output files (before snake_case conversion).
 # Centralised here so translator and any future code share one source of truth.
 DUO_PGN_COLUMN: str = "Persoonsgebonden nummer"

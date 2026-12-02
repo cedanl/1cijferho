@@ -128,83 +128,111 @@ def write_run_config(output_dir: str, output_cfg: OutputConfig, opt_decode_colum
 # -----------------------------------------------------------------------------
 # Kolomselectie dialog
 # -----------------------------------------------------------------------------
+def _restore_selection(available, prefix, stable_key):
+    """Restore widget keys from a stable dict if Streamlit cleared them on dialog close."""
+    stable = st.session_state.get(stable_key, {})
+    for name in available:
+        if f"{prefix}{name}" not in st.session_state and name in stable:
+            st.session_state[f"{prefix}{name}"] = stable[name]
+
+
+def _select_all_buttons(available, prefix, key_on, key_off):
+    """Two buttons that turn every checkbox of a section on or off."""
+    btn_on, btn_off, _ = st.columns([1, 1, 5])
+    with btn_on:
+        if st.button("Alles aan", key=key_on):
+            for name in available:
+                st.session_state[f"{prefix}{name}"] = True
+    with btn_off:
+        if st.button("Alles uit", key=key_off):
+            for name in available:
+                st.session_state[f"{prefix}{name}"] = False
+
+
+def _checkbox_grid(available, prefix, help_texts):
+    """Checkboxes in two columns, the first half left."""
+    mid = (len(available) + 1) // 2
+    left, right = st.columns(2)
+    for i, name in enumerate(available):
+        with left if i < mid else right:
+            st.checkbox(
+                name, value=True, key=f"{prefix}{name}", help=help_texts.get(name)
+            )
+
+
+def _decode_section(available_decode, decode_info):
+    """Column selection for the Dec decoding."""
+    n_selected = sum(
+        1 for col in available_decode if st.session_state.get(f"decode_col_{col}", True)
+    )
+    st.subheader(f"Decoderen — {n_selected} van {len(available_decode)} geselecteerd")
+    st.caption(
+        "Per geselecteerde kolom wordt een extra omschrijvingskolom toegevoegd vanuit de Dec_\\*-bestanden. "
+        "Bijv. `landcode` → `landcode_oms`."
+    )
+    if not available_decode:
+        st.warning("Dec-metadata niet beschikbaar. Voer eerst de extractiestap uit.")
+        return
+    has_corrupt = any("\ufffd" in col or "ï¿½" in col for col in available_decode)
+    if has_corrupt:
+        st.warning(
+            "⚠️ Kolomnamen bevatten onleesbare tekens. Voer de extractiestap opnieuw uit."
+        )
+    _select_all_buttons(
+        available_decode, "decode_col_", "decode_select_all", "decode_deselect_all"
+    )
+    st.write("")
+    help_texts = {}
+    for col in available_decode:
+        labels = decode_info.get(col, [])
+        help_texts[col] = (
+            "Toegevoegde kolommen:\n\n" + "\n\n".join(labels) if labels else None
+        )
+    _checkbox_grid(available_decode, "decode_col_", help_texts)
+
+
+def _enrich_section(available_enrich, enrich_info):
+    """Variable selection for the label enrichment."""
+    st.divider()
+    n_selected_e = sum(
+        1 for var in available_enrich if st.session_state.get(f"enrich_var_{var}", True)
+    )
+    st.subheader(f"Verrijken — {n_selected_e} van {len(available_enrich)} geselecteerd")
+    st.caption(
+        "Per geselecteerde variabele worden codes vervangen door leesbare labels. "
+        "Bijv. `M` → `man`."
+    )
+    if not available_enrich:
+        st.warning(
+            "Variabele-metadata niet beschikbaar. Voer eerst de extractiestap uit."
+        )
+        return
+    _select_all_buttons(
+        available_enrich, "enrich_var_", "enrich_select_all", "enrich_deselect_all"
+    )
+    st.write("")
+    help_texts = {}
+    for var in available_enrich:
+        sample = enrich_info.get(var, {})
+        help_texts[var] = (
+            "\n\n".join(f"{k} → {v}" for k, v in sample.items()) if sample else None
+        )
+    _checkbox_grid(available_enrich, "enrich_var_", help_texts)
+
+
 @st.dialog("Kolomselectie", width="large")
 def configure_columns_dialog(available_decode, available_enrich, decode_info, enrich_info, show_decode, show_enrich):
     if not show_decode and not show_enrich:
         st.info("Kolomselectie is niet actief. Schakel 'Gedecodeerde variant' in om kolommen te selecteren.")
         return
 
-    # Restore widget keys from stable dicts if Streamlit cleared them on dialog close
-    _d = st.session_state.get("_selected_decode", {})
-    for col in available_decode:
-        if f"decode_col_{col}" not in st.session_state and col in _d:
-            st.session_state[f"decode_col_{col}"] = _d[col]
-    _e = st.session_state.get("_selected_enrich", {})
-    for var in available_enrich:
-        if f"enrich_var_{var}" not in st.session_state and var in _e:
-            st.session_state[f"enrich_var_{var}"] = _e[var]
+    _restore_selection(available_decode, "decode_col_", "_selected_decode")
+    _restore_selection(available_enrich, "enrich_var_", "_selected_enrich")
 
     if show_decode:
-        n_selected = sum(1 for col in available_decode if st.session_state.get(f"decode_col_{col}", True))
-        st.subheader(f"Decoderen — {n_selected} van {len(available_decode)} geselecteerd")
-        st.caption(
-            "Per geselecteerde kolom wordt een extra omschrijvingskolom toegevoegd vanuit de Dec_\\*-bestanden. "
-            "Bijv. `landcode` → `landcode_oms`."
-        )
-        if not available_decode:
-            st.warning("Dec-metadata niet beschikbaar. Voer eerst de extractiestap uit.")
-        else:
-            has_corrupt = any("\ufffd" in col or "ï¿½" in col for col in available_decode)
-            if has_corrupt:
-                st.warning("⚠️ Kolomnamen bevatten onleesbare tekens. Voer de extractiestap opnieuw uit.")
-            btn1, btn2, _ = st.columns([1, 1, 5])
-            with btn1:
-                if st.button("Alles aan", key="decode_select_all"):
-                    for col in available_decode:
-                        st.session_state[f"decode_col_{col}"] = True
-            with btn2:
-                if st.button("Alles uit", key="decode_deselect_all"):
-                    for col in available_decode:
-                        st.session_state[f"decode_col_{col}"] = False
-            st.write("")
-            mid = (len(available_decode) + 1) // 2
-            col_a, col_b = st.columns(2)
-            for i, col in enumerate(available_decode):
-                labels = decode_info.get(col, [])
-                col_help = "Toegevoegde kolommen:\n\n" + "\n\n".join(labels) if labels else None
-                target_col = col_a if i < mid else col_b
-                with target_col:
-                    st.checkbox(col, value=True, key=f"decode_col_{col}", help=col_help)
-
+        _decode_section(available_decode, decode_info)
     if show_enrich:
-        st.divider()
-        n_selected_e = sum(1 for var in available_enrich if st.session_state.get(f"enrich_var_{var}", True))
-        st.subheader(f"Verrijken — {n_selected_e} van {len(available_enrich)} geselecteerd")
-        st.caption(
-            "Per geselecteerde variabele worden codes vervangen door leesbare labels. "
-            "Bijv. `M` → `man`."
-        )
-        if not available_enrich:
-            st.warning("Variabele-metadata niet beschikbaar. Voer eerst de extractiestap uit.")
-        else:
-            btn3, btn4, _ = st.columns([1, 1, 5])
-            with btn3:
-                if st.button("Alles aan", key="enrich_select_all"):
-                    for var in available_enrich:
-                        st.session_state[f"enrich_var_{var}"] = True
-            with btn4:
-                if st.button("Alles uit", key="enrich_deselect_all"):
-                    for var in available_enrich:
-                        st.session_state[f"enrich_var_{var}"] = False
-            st.write("")
-            mid_e = (len(available_enrich) + 1) // 2
-            col_c, col_d = st.columns(2)
-            for i, var in enumerate(available_enrich):
-                sample = enrich_info.get(var, {})
-                var_help = "\n\n".join(f"{k} → {v}" for k, v in sample.items()) if sample else None
-                target_col = col_c if i < mid_e else col_d
-                with target_col:
-                    st.checkbox(var, value=True, key=f"enrich_var_{var}", help=var_help)
+        _enrich_section(available_enrich, enrich_info)
 
     # Sync widget state to stable dicts on every render so they survive dialog close
     st.session_state["_selected_decode"] = {

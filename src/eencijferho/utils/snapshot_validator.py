@@ -196,6 +196,75 @@ def generate_snapshot(storage, output_dir: str, snapshot_path: str) -> None:
     )
 
 
+def _check_content_hash(
+    fname: str,
+    exp: dict,
+    cur: dict,
+    snapshot_version: int,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Compare the content hash of one file with the snapshot."""
+    hash_key = _hash_key(fname)
+    hash_label = "data-hash" if hash_key == "data_hash" else "SHA256"
+    if hash_key in exp:
+        if cur.get(hash_key) != exp[hash_key]:
+            errors.append(f"{fname}: inhoud gewijzigd ({hash_label} verschilt)")
+    elif snapshot_version >= 2:
+        errors.append(f"{fname}: {hash_label} ontbreekt in de snapshot")
+    else:
+        warnings.append(
+            f"{fname}: oude snapshot zonder inhoudhash; alleen schema wordt gecontroleerd"
+        )
+
+
+def _check_schema(fname: str, exp: dict, cur: dict, errors: list[str]) -> None:
+    """Compare row and column counts, column names and dtypes of one file."""
+    for key in ("row_count", "column_count"):
+        if key in exp and cur.get(key) != exp[key]:
+            label = "rijen" if key == "row_count" else "kolommen"
+            errors.append(f"{fname}: {label} {cur.get(key)} ≠ verwacht {exp[key]}")
+
+    if "columns" in exp and "columns" in cur:
+        removed = sorted(set(exp["columns"]) - set(cur["columns"]))
+        added = sorted(set(cur["columns"]) - set(exp["columns"]))
+        if removed:
+            errors.append(f"{fname}: kolomnamen verwijderd: {removed}")
+        if added:
+            errors.append(f"{fname}: kolomnamen toegevoegd: {added}")
+
+    if "dtypes" in exp and "dtypes" in cur:
+        for col, exp_dtype in exp["dtypes"].items():
+            cur_dtype = cur["dtypes"].get(col)
+            if cur_dtype and cur_dtype != exp_dtype:
+                errors.append(
+                    f"{fname}: kolom '{col}' type {cur_dtype} ≠ verwacht {exp_dtype}"
+                )
+
+
+def _compare_file(
+    storage,
+    fname: str,
+    exp: dict,
+    filepath: str,
+    snapshot_version: int,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Compare one output file with its snapshot entry."""
+    if "read_error" in exp:
+        errors.append(
+            f"{fname}: snapshot bevat een leesfout; maak een geldige baseline"
+        )
+        return
+    cur = _scan_file(storage, filepath)
+    if "read_error" in cur:
+        errors.append(f"{fname}: bestand onleesbaar: {cur['read_error']}")
+        return
+    _check_content_hash(fname, exp, cur, snapshot_version, errors, warnings)
+    _check_schema(fname, exp, cur, errors)
+
+
 @with_storage
 def validate_snapshot(
     storage, output_dir: str, snapshot_path: str, *, strict_files: bool = False,
@@ -229,49 +298,18 @@ def validate_snapshot(
     for fname in sorted(current_names - expected_names):
         (errors if strict_files else warnings).append(f"Onverwacht bestand aanwezig: {fname}")
 
+    snapshot_version = expected.get("snapshot_version", 1)
     for fname, exp in sorted(expected["files"].items()):
-        if fname not in current_map:
-            continue
-
-        if "read_error" in exp:
-            errors.append(f"{fname}: snapshot bevat een leesfout; maak een geldige baseline")
-            continue
-        cur = _scan_file(storage, current_map[fname])
-        if "read_error" in cur:
-            errors.append(f"{fname}: bestand onleesbaar: {cur['read_error']}")
-            continue
-        hash_key = _hash_key(fname)
-        hash_label = "data-hash" if hash_key == "data_hash" else "SHA256"
-        if hash_key in exp:
-            if cur.get(hash_key) != exp[hash_key]:
-                errors.append(f"{fname}: inhoud gewijzigd ({hash_label} verschilt)")
-        elif expected.get("snapshot_version", 1) >= 2:
-            errors.append(f"{fname}: {hash_label} ontbreekt in de snapshot")
-        else:
-            warnings.append(f"{fname}: oude snapshot zonder inhoudhash; alleen schema wordt gecontroleerd")
-
-        for key in ("row_count", "column_count"):
-            if key in exp and cur.get(key) != exp[key]:
-                label = "rijen" if key == "row_count" else "kolommen"
-                errors.append(
-                    f"{fname}: {label} {cur.get(key)} ≠ verwacht {exp[key]}"
-                )
-
-        if "columns" in exp and "columns" in cur:
-            removed = sorted(set(exp["columns"]) - set(cur["columns"]))
-            added = sorted(set(cur["columns"]) - set(exp["columns"]))
-            if removed:
-                errors.append(f"{fname}: kolomnamen verwijderd: {removed}")
-            if added:
-                errors.append(f"{fname}: kolomnamen toegevoegd: {added}")
-
-        if "dtypes" in exp and "dtypes" in cur:
-            for col, exp_dtype in exp["dtypes"].items():
-                cur_dtype = cur["dtypes"].get(col)
-                if cur_dtype and cur_dtype != exp_dtype:
-                    errors.append(
-                        f"{fname}: kolom '{col}' type {cur_dtype} ≠ verwacht {exp_dtype}"
-                    )
+        if fname in current_map:
+            _compare_file(
+                storage,
+                fname,
+                exp,
+                current_map[fname],
+                snapshot_version,
+                errors,
+                warnings,
+            )
 
     return len(errors) == 0, errors, warnings
 

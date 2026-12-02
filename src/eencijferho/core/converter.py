@@ -23,6 +23,7 @@ from typing import Any
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn
 from eencijferho.config import INPUT_DIR, OUTPUT_DIR, DECODER_INPUT_DIR
+from eencijferho.config import FIELD_WIDTH_HEADER, START_POSITION_HEADER
 from eencijferho.io.decorators import with_storage
 from eencijferho.core.dec_layouts import INFERRED_LAYOUT_NOTE, SUPPLEMENTARY_LAYOUT_FILENAME
 from eencijferho.utils.run_log import log_failed
@@ -91,10 +92,10 @@ def _load_metadata(storage, metadata_file: str) -> tuple[list[str], list[tuple[i
     the running sum of the widths, with a warning.
     """
     df = storage.read_dataframe(metadata_file, format="excel")
-    widths = [int(w) for w in df["Aantal posities"].to_list()]
+    widths = [int(w) for w in df[FIELD_WIDTH_HEADER].to_list()]
     column_names = df["Naam"].to_list()
 
-    if "Startpositie" not in df.columns:
+    if START_POSITION_HEADER not in df.columns:
         _console.print(
             f"[yellow]Layout {metadata_file} mist de kolom 'Startpositie'; "
             f"posities afgeleid uit de breedtes.[/]"
@@ -102,7 +103,7 @@ def _load_metadata(storage, metadata_file: str) -> tuple[list[str], list[tuple[i
         positions = [(sum(widths[:i]), sum(widths[:i + 1])) for i in range(len(widths))]
         return column_names, positions
 
-    starts = [int(s) for s in df["Startpositie"].to_list()]
+    starts = [int(s) for s in df[START_POSITION_HEADER].to_list()]
     positions: list[tuple[int, int]] = []
     expected = 0
     for name, start, width in zip(column_names, starts, widths, strict=True):
@@ -502,7 +503,7 @@ def run_conversions_from_matches(
     storage.write_json(results, timestamped_log_file)
     storage.write_json(results, latest_log_file)
 
-    _console.print(f"[green]Omzetting voltooid")
+    _console.print("[green]Omzetting voltooid")
     _console.print(f"[green]Totaal bestanden: {results['total_files']}")
     _console.print(f"[green]Succesvol omgezet: {results['successful_conversions']}")
     if results["failed_conversions"] > 0:
