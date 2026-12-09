@@ -12,6 +12,9 @@ achterhalen — ook niet door de volledige BSN-ruimte te doorzoeken.
 
 Let op: dit is *pseudonimisering*, geen anonimisering of encryptie. De
 oorspronkelijke waarde is niet omkeerbaar te herstellen uit het pseudoniem.
+
+Aansluiten (issue #146): een eigen sleutel is een voorwaarde bij aansluiten
+(besluit op #288, geparkeerd onder #146).
 """
 
 import hashlib
@@ -128,10 +131,15 @@ def pseudonymize_files(
             continue
 
         df = df.with_columns(
-            [pl.col(c).map_elements(_hash, return_dtype=pl.Utf8).alias(c) for c in columns_found]
+            [
+                pl.col(c).map_elements(_hash, return_dtype=pl.Utf8).alias(c)
+                for c in columns_found
+            ]
         )
         storage.write_text(df.write_csv(separator=";"), filepath)
-        console.print(f"[green]✓[/] {fname}: {len(columns_found)} kolom(men) gepseudonimiseerd")
+        console.print(
+            f"[green]✓[/] {fname}: {len(columns_found)} kolom(men) gepseudonimiseerd"
+        )
         log += f"[pseudonymizer] {fname}: gepseudonimiseerd: {columns_found}.\n"
         processed += 1
 
