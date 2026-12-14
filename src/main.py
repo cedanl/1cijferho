@@ -12,6 +12,7 @@ import streamlit as st
 import requests
 from pathlib import Path
 from config import get_initial_demo_mode
+from eencijferho import telemetry
 
 # -----------------------------------------------------------------------------
 # App Configuration - Must be first Streamlit command
@@ -68,6 +69,13 @@ st.markdown("""
 # -----------------------------------------------------------------------------
 if "demo_mode" not in st.session_state:
     st.session_state.demo_mode = get_initial_demo_mode()
+
+# -----------------------------------------------------------------------------
+# Error reporting (opt-in, #297): only with GLITCHTIP_DSN set. The first call in
+# this process initialises; every rerun gets the same result back.
+# -----------------------------------------------------------------------------
+if telemetry.init_error_reporting():
+    st.sidebar.caption(f"ℹ️ {telemetry.NOTICE}")
 
 
 
@@ -166,4 +174,8 @@ pg = st.navigation(
 # -----------------------------------------------------------------------------
 # Run the app
 # -----------------------------------------------------------------------------
-pg.run()
+try:
+    pg.run()
+except Exception as e:  # catch-all: report the crash, then Streamlit shows it as before
+    telemetry.capture_exception(e)
+    raise
