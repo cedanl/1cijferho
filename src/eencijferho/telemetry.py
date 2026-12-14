@@ -440,12 +440,18 @@ def _add_structural_context(
     """Tags, contexts, fingerprint and breadcrumbs from the allowlist (#299)."""
     from eencijferho import telemetry_context as tc
 
-    collected = tc.collect(_run) if is_active() else {}
+    collected: dict[str, Any] = {}
+    if is_active():
+        try:
+            collected = tc.collect(_run)
+        except Exception as e:  # catch-all: the report goes out without the context
+            logger.warning("Error report context left out: %s", type(e).__name__)
+    # Later sources win: an explicit set_error_code over the one from the type.
     fields = tc.filter_fields(
         event.get("tags"),
         tc.incoming_context_fields(event.get("contexts")),
-        collected,
         tc.exception_fields(clean.get("exception"), hint),
+        collected,
     )
     if fields:
         clean["tags"] = fields

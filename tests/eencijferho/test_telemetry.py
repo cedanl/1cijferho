@@ -890,3 +890,35 @@ def test_notice_still_says_what_is_not_sent():
     for words in ("zonder data", "bestandsnamen", "paden", "gebruikersnaam", "klassen"):
         assert words in telemetry.NOTICE, words
     assert f"{telemetry.DISABLE_ENV}=1" in telemetry.NOTICE
+
+
+def test_explicit_error_code_and_typed_category(monkeypatch):
+    """An own error code set by the code wins over the category from the type."""
+    monkeypatch.setenv(telemetry.DSN_ENV, FAKE_DSN)
+    transport = FakeTransport()
+    telemetry.init_error_reporting(transport=transport)
+
+    _raise_and_capture(FileNotFoundError("x"))
+    telemetry.set_error_code("config")
+    _raise_and_capture(FileNotFoundError("x"))
+
+    typed, explicit = (e["tags"]["error_code"] for e in transport.events)
+    assert typed == "io"
+    assert explicit == "config"
+
+
+def test_failing_collection_still_sends_the_report(monkeypatch, caplog):
+    monkeypatch.setenv(telemetry.DSN_ENV, FAKE_DSN)
+    transport = FakeTransport()
+    telemetry.init_error_reporting(transport=transport)
+
+    def broken(run):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(telemetry_context, "collect", broken)
+    _raise_and_capture(KeyError("x"))
+
+    [event] = transport.events
+    assert event["tags"]["exception_chain"] == "KeyError"
+    assert "context left out: RuntimeError" in caplog.text
+    assert SECRET not in caplog.text
