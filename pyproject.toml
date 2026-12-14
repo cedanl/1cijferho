@@ -47,6 +47,10 @@ frontend = [
     "streamlit-extras>=0.6.0",
     "streamlit-js>=1.0.8",
     "pandas>=2.0",
+    "eencijferho[errors]",
+]
+errors = [
+    "sentry-sdk>=2.30,<3",
 ]
 dev = [
     "ruff>=0.10.0",
@@ -88,6 +92,8 @@ dev = [
     "playwright>=1.60.0",
     "pytest>=9.0.2",
     "pytest-cov>=6.0",
+    # Runs tests/eencijferho/test_telemetry.py in CI (users get it via the "errors" extra).
+    "sentry-sdk>=2.30,<3",
 ]
 
 [tool.setuptools.packages.find]

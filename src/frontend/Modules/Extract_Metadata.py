@@ -1,4 +1,5 @@
 import streamlit as st
+from eencijferho import telemetry
 import os
 import glob
 import eencijferho.core.extractor as ex
@@ -158,6 +159,7 @@ else:
                 st.rerun()
 
             except Exception as e:
+                telemetry.capture_exception(e)
                 st.session_state.extract_console_log += f"❌ Fout: {str(e)}\n"
                 st.error("❌ **Extractie mislukt.** Bekijk het console log hieronder voor details.")
                 with st.expander("Technische foutdetails"):

@@ -76,6 +76,7 @@ import eencijferho.utils.dec_validation as dv
 from eencijferho.io import get_backend
 from eencijferho.io.backends.disk import DiskBackend
 from eencijferho.utils import run_log
+from eencijferho import telemetry
 
 _console = Console()
 _logger = logging.getLogger(__name__)
@@ -683,6 +684,8 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    if telemetry.init_error_reporting():
+        print(telemetry.NOTICE, file=sys.stderr)
 
     dispatch = {
         "extract": cmd_extract,

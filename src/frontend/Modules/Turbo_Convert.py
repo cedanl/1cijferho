@@ -5,6 +5,7 @@ import glob as _glob
 import json
 import datetime
 import streamlit as st
+from eencijferho import telemetry
 import eencijferho.core.pipeline as pipeline
 from eencijferho.config import OutputConfig
 from eencijferho.core.decoder_info import (
@@ -682,6 +683,7 @@ else:
                 st.rerun()
                 
             except Exception as e:
+                telemetry.capture_exception(e)
                 st.session_state.convert_console_log += f"❌ Fout: {str(e)}\n"
                 update_console()
                 progress_bar.progress(0)

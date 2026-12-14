@@ -17,6 +17,11 @@ services:
       - POSTGRES_DATABASE=${POSTGRES_DATABASE:-cijferho}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      # Optional error reporting to CEDA (#297): passed through from the host,
+      # unset by default (no reporting). See docs/privacy.md.
+      - GLITCHTIP_DSN
+      - GLITCHTIP_DISABLE
+      - GLITCHTIP_ENVIRONMENT
     depends_on:
       - minio
       - postgres

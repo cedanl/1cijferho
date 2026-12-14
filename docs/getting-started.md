@@ -78,7 +78,12 @@ pip install eencijferho[postgres]
 
 # Alle backends
 pip install eencijferho[all-backends]
+
+# Foutmeldingen naar CEDA (standaard uit, zie Privacy)
+pip install eencijferho[errors]
 ```
+
+De extra `errors` meldt een fout alleen als `GLITCHTIP_DSN` is ingesteld. Wat er wel en niet meegaat en hoe je het uitzet: [Foutmeldingen naar CEDA](privacy.md#foutmeldingen-naar-ceda-optioneel).
 
 ---
 
