@@ -26,7 +26,7 @@ Je ziet ze terug in `EV*.csv` en in de `_decoded`- en `_enriched`-varianten. Con
 
 ## Wat verlaat mijn computer?
 
-De verwerking zelf (de CLI en de Python-functies) doet geen netwerkaanroepen. Dat is gecontroleerd in de broncode van `eencijferho`, buiten de optionele opslag-backends. De standaardopslag is de lokale schijf (`STORAGE_BACKEND=disk`).
+De verwerking zelf (de CLI en de Python-functies) doet geen netwerkaanroepen. Dat is gecontroleerd in de broncode van `eencijferho`, buiten de optionele opslag-backends en de optionele [foutmeldingen](#foutmeldingen-naar-ceda-optioneel). De standaardopslag is de lokale schijf (`STORAGE_BACKEND=disk`).
 
 Gegevens gaan alleen weg als je zelf een andere opslag instelt:
 
@@ -36,7 +36,35 @@ Gegevens gaan alleen weg als je zelf een andere opslag instelt:
 | Streamlit-pagina "Versleutelen & uploaden" | De gekozen kolom wordt in je browser versleuteld. Alleen het versleutelde resultaat gaat naar de server, die het in MinIO en PostgreSQL opslaat. Je browser laadt daarvoor Pyodide van `cdn.jsdelivr.net`; je gegevens gaan niet naar die server. |
 | Streamlit-pagina "Persoonsgegevens uploaden" | Gevoelige kolommen worden in je browser versleuteld. De server maakt er een UUID van met een sleutel uit `EENCIJFERHO_ENCRYPT_KEY`. Zonder die sleutel gebruikt de pagina een bekende demo-sleutel en toont ze een waarschuwing. Gebruik dat niet voor echte gegevens. |
 
+| `GLITCHTIP_DSN` ingesteld | Een fout gaat als technische foutmelding, zonder gegevens, naar GlitchTip van CEDA. Zie [Foutmeldingen naar CEDA](#foutmeldingen-naar-ceda-optioneel). |
+
 Streamlit zelf staat zo ingesteld dat het geen gebruiksstatistieken verzamelt (`gatherUsageStats = false`).
+
+## Foutmeldingen naar CEDA (optioneel)
+
+De CLI en de Streamlit-app kunnen een fout melden aan GlitchTip van CEDA, zodat CEDA ziet waar de tool vastloopt. Dat staat standaard uit. Het staat alleen aan als `GLITCHTIP_DSN` is ingesteld; de CLI zet dan bij de start één regel op stderr en de app een melding in de zijbalk.
+
+| Omgevingsvariabele | Betekenis |
+|---|---|
+| `GLITCHTIP_DSN` | Adres (DSN) van het GlitchTip-project. Leeg of niet gezet: er wordt niets gemeld. |
+| `GLITCHTIP_DISABLE` | `1` zet de meldingen uit, ook als `GLITCHTIP_DSN` is ingesteld. |
+| `GLITCHTIP_ENVIRONMENT` | `lokaal`, `test` of `productie`. Standaard (en bij een andere waarde): `lokaal`. |
+
+**Wat gaat er mee:** het fouttype, het foutsjabloon (de foutmelding met elke waarde tussen aanhalingstekens of haakjes, elk getal, elk pad en elke code vervangen door `<…>`), de stacktrace zonder variabelen en zonder broncode (alleen bestanden van de tool en zijn pakketten, zoals `eencijferho/core/extractor.py`, met functienaam en regelnummer), de versie van de tool, het besturingssysteem met versie, de Python-versie en de omgeving.
+
+**Wat gaat er niet mee:** gegevens uit je bestanden, je bestandsnamen en paden, je gebruikersnaam en computernaam, variabelen, logregels en gebruikersgegevens.
+
+Het versturen loopt via het pakket `sentry-sdk`, de extra `errors`. Die zit in de extra `frontend` en in het Docker-image; voor alleen de CLI: `pip install eencijferho[errors]`. Zonder dat pakket wordt niets gemeld. Is GlitchTip niet bereikbaar, dan wacht de tool bij het afsluiten hooguit 2 seconden.
+
+Zo geef je de variabele mee:
+
+| Start | Voorbeeld |
+|---|---|
+| CLI of `CEDA-run.sh` (macOS, Linux) | `GLITCHTIP_DSN=<dsn> ./CEDA-run.sh` |
+| `CEDA-run.bat` (Windows) | `set GLITCHTIP_DSN=<dsn>` en daarna `CEDA-run.bat` in hetzelfde venster |
+| Docker Compose | `GLITCHTIP_DSN=<dsn> docker compose up`; `docker-compose.yml` geeft `GLITCHTIP_DSN`, `GLITCHTIP_DISABLE` en `GLITCHTIP_ENVIRONMENT` door zonder eigen waarde |
+
+Uitzetten: laat `GLITCHTIP_DSN` leeg of zet `GLITCHTIP_DISABLE=1`.
 
 ## Het koppelbestand met studentnummers
 

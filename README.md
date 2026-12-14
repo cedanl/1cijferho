@@ -134,6 +134,10 @@ De databestanden zelf (`.asc` met de gegevens) worden nog steeds als latin-1 gel
 
 > **⚠️ Let op bij Parquet:** een Parquet-bestand bevat alleen tekstkolommen (`String`) en dezelfde kolomnamen als de CSV. Zo blijven voorloopnullen in identifiers zoals het BSN behouden. Lees je de Parquet-output direct in (en niet de CSV), cast numerieke velden dan zelf, en houd identifiers als tekst. Zie de [migratiegids](docs/outputcontract-migratie.md) en [CHANGELOG.md](CHANGELOG.md).
 
+## Foutmeldingen naar CEDA (optioneel)
+
+De tool kan een fout automatisch melden aan CEDA (via GlitchTip), zodat CEDA ziet waar de tool vastloopt. Dat staat standaard uit en gebeurt alleen als de omgevingsvariabele `GLITCHTIP_DSN` is ingesteld; de CLI (op stderr) en de app (in de zijbalk) melden dan bij de start dat het aan staat. Er gaat alleen technische foutinformatie mee: het fouttype, het foutsjabloon (de foutmelding met elke waarde, elk getal en elk pad vervangen door `<…>`), de stacktrace zonder variabelen (bestanden van de tool en zijn pakketten, functienamen en regelnummers), de versie, het besturingssysteem met versie, de Python-versie en de omgeving (`GLITCHTIP_ENVIRONMENT`: `lokaal`, `test` of `productie`, standaard `lokaal`). Er gaat níet mee: gegevens uit je bestanden, je bestandsnamen of paden, je gebruikersnaam of computernaam, en variabelen. Uitzetten: laat `GLITCHTIP_DSN` leeg of zet `GLITCHTIP_DISABLE=1`. Het versturen loopt via het pakket `sentry-sdk` (extra `errors`, onderdeel van `frontend`); zonder dat pakket wordt niets gemeld. Zie ook [Privacy en persoonsgegevens](docs/privacy.md#foutmeldingen-naar-ceda-optioneel).
+
 ---
 
 ## 🫂 Bijdragers
