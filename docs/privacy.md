@@ -49,10 +49,23 @@ De CLI en de Streamlit-app kunnen een fout melden aan GlitchTip van CEDA, zodat 
 | `GLITCHTIP_DSN` | Adres (DSN) van het GlitchTip-project. Leeg of niet gezet: er wordt niets gemeld. |
 | `GLITCHTIP_DISABLE` | `1` zet de meldingen uit, ook als `GLITCHTIP_DSN` is ingesteld. |
 | `GLITCHTIP_ENVIRONMENT` | `lokaal`, `test` of `productie`. Standaard (en bij een andere waarde): `lokaal`. |
+| `GIT_COMMIT` of `COMMIT_SHA` | Commit-sha van de geïnstalleerde code (7 tot 40 hexadecimale tekens), alleen voor de foutmelding. Niet gezet of een andere waarde: `unknown`. |
 
-**Wat gaat er mee:** het fouttype, het foutsjabloon (de foutmelding met elke waarde tussen aanhalingstekens of haakjes, elk getal, elk pad en elke code vervangen door `<…>`), de stacktrace zonder variabelen en zonder broncode (alleen bestanden van de tool en zijn pakketten, zoals `eencijferho/core/extractor.py`, met functienaam en regelnummer), de versie van de tool, het besturingssysteem met versie, de Python-versie en de omgeving.
+**Wat gaat er mee:** het fouttype, het foutsjabloon (de foutmelding met elke waarde tussen aanhalingstekens of haakjes, elk getal, elk pad en elke code vervangen door `<…>`), de stacktrace zonder variabelen en zonder broncode (alleen bestanden van de tool en zijn pakketten, zoals `eencijferho/core/extractor.py`, met functienaam en regelnummer), de versie van de tool en de omgeving. Daarnaast deze vaste lijst technische velden, als tags en als contexts:
 
-**Wat gaat er niet mee:** gegevens uit je bestanden, je bestandsnamen en paden, je gebruikersnaam en computernaam, variabelen, logregels en gebruikersgegevens.
+| Groep | Velden |
+|---|---|
+| Waar | commando (`pipeline`, `convert`, …) of pagina (`extract_metadata`, `validate_metadata`, `turbo_convert`), de stap waarin het misging (`extract`, `validate`, `match`, `convert`, `decode`, `check`, `translate_bsn`, `finalize`, `enrich`, `validate_output`), een eigen foutsoort (`encoding`, `layout`, `io`, `memory`, `data`, `config` of `internal`), de keten van fouttypen (alleen de namen, bv. `ValueError < KeyError`) en het regelnummer in de tool |
+| Omgeving | Python-versie, besturingssysteem met versie, processorarchitectuur, versies van `polars`, `pandas`, `streamlit` en `sentry-sdk`, installatiewijze (`pip`, `uv`, `docker`, `exe` of `unknown`), aantal processorkernen en werkgeheugen in klassen, de taalcode van het systeem (bv. `nl`) |
+| Invoer | aantal bestanden per soort (bestandsbeschrijving, Dec, EV, VAKHAVW, overige `.asc`, `.csv`, `.parquet`, overig), totale grootte, aantal rijen en kolommen in klassen, de tekencodering waarmee de bestandsbeschrijving is gelezen (`utf-8`, `utf-8-sig` of `latin-1`), het jaar van de bestandsbeschrijving en per optie van de CLI alleen aan of uit |
+| Voortgang | duur per stap in klassen, piekgeheugen in klassen, het aantal pogingen in dit proces |
+| Build | de commit-sha uit `GIT_COMMIT` of `COMMIT_SHA`, anders `unknown` |
+
+Een klasse is een bereik, nooit het exacte getal: groottes en aantallen als macht van tien (`10^5` is 100.000 tot 999.999), geheugen in machten van twee (`8-16GB`), duur als `<1s`, `1-10s`, `10-60s`, `1-10min`, `10-60min` of `>=1h`. Meldingen met hetzelfde fouttype op dezelfde plek in de code (bestand en functie) vallen in GlitchTip in één groep, los van de tekst van de foutmelding. De kruimelspoor-regels (breadcrumbs) bevatten alleen stapnamen.
+
+De tool controleert elk veld tegen deze vaste lijst: een onbekend veld, of een waarde die niet uit een vaste woordenlijst komt of niet de vorm van een klasse, versie, jaar of regelnummer heeft, valt weg. Het verzamelen gebeurt alleen op het moment van een melding, en alleen als de meldingen aan staan.
+
+**Wat gaat er nooit mee:** gegevens uit je bestanden (celwaarden, vraagteksten), je bestandsnamen en paden, je gebruikersnaam en computernaam, e-mailadressen, waarden van opties (alleen aan of uit), exacte aantallen en groottes, variabelen, logregels en gebruikersgegevens.
 
 Het versturen loopt via het pakket `sentry-sdk`, de extra `errors`. Die zit in de extra `frontend` en in het Docker-image; voor alleen de CLI: `pip install eencijferho[errors]`. Zonder dat pakket wordt niets gemeld. Is GlitchTip niet bereikbaar, dan wacht de tool bij het afsluiten hooguit 1 seconde op het versturen.
 

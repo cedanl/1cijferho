@@ -216,6 +216,7 @@ else:
                 logs_dir_val = os.path.join(metadata_dir, "logs")
                 validation_log_path = os.path.join(logs_dir_val, "(3)_xlsx_validation_log_latest.json")
 
+                telemetry.start_run(page="validate_metadata", input_dir=get_input_dir())
                 st.session_state.validate_console_log += "Validatie gestart...\n"
                 st.session_state.validate_console_log += "Metadata-bestanden valideren...\n"
 

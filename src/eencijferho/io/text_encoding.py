@@ -34,6 +34,8 @@ from __future__ import annotations
 import codecs
 import os
 
+from eencijferho import telemetry
+
 REPLACEMENT_CHAR = "\ufffd"
 
 # Limits for the error message: keep it readable for a file with many hits.
@@ -104,12 +106,13 @@ def decode_description_bytes(data: bytes, path: str) -> str:
     if data.startswith(codecs.BOM_UTF8):
         # A BOM promises UTF-8: invalid bytes after it become U+FFFD, so the
         # check below reports their line numbers instead of a bare decode error.
-        text = data.decode("utf-8-sig", errors="replace")
+        text, encoding = data.decode("utf-8-sig", errors="replace"), "utf-8-sig"
     else:
         try:
-            text = data.decode("utf-8")
+            text, encoding = data.decode("utf-8"), "utf-8"
         except UnicodeDecodeError:
-            text = data.decode("latin-1")
+            text, encoding = data.decode("latin-1"), "latin-1"
+    telemetry.note_encoding(encoding)
 
     if REPLACEMENT_CHAR in text:
         line_numbers = _replacement_lines(text)

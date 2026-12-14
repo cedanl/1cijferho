@@ -128,6 +128,7 @@ else:
                 else:
                     st.session_state.extract_console_log += "✅ Geen bestaande bestanden te verwijderen\n"
 
+                telemetry.start_run(page="extract_metadata", input_dir=get_input_dir())
                 st.session_state.extract_console_log += "Bestandsbeschrijvingen verwerken...\n"
                 captured_output = io.StringIO()
                 with contextlib.redirect_stdout(captured_output):
