@@ -176,7 +176,7 @@ def test_client_options(monkeypatch):
     assert options["max_request_body_size"] == "never"
     assert options["traces_sample_rate"] == 0
     assert options["server_name"] == ""
-    assert options["shutdown_timeout"] == 2
+    assert options["shutdown_timeout"] == telemetry.SHUTDOWN_TIMEOUT
     assert options["before_send"] is telemetry.sanitize_event
     integrations = {
         type(i).__name__ for i in sentry_sdk.get_client().integrations.values()
@@ -185,9 +185,9 @@ def test_client_options(monkeypatch):
     assert "ExcepthookIntegration" in integrations
 
 
-def test_http_transport_times_out_within_two_seconds():
+def test_http_transport_uses_the_short_timeout():
     transport_class = telemetry._short_timeout_transport()
-    assert transport_class.TIMEOUT == telemetry.SHUTDOWN_TIMEOUT == 2
+    assert transport_class.TIMEOUT == telemetry.HTTP_TIMEOUT
 
 
 # --- criterion 4: the event carries no data ----------------------------------------
@@ -363,6 +363,28 @@ def test_unclean_event_is_dropped():
 
 # --- criterion 5: an unreachable host costs at most two seconds --------------------
 
+# The bound of criterion 5. The waits of the module (SHUTDOWN_TIMEOUT, HTTP_TIMEOUT)
+# stay well below it, so a slow runner (Windows retries a refused connection for
+# about 2 seconds) still has margin.
+MAX_DELAY = 2.0
+
+
+def test_waits_leave_margin_below_two_seconds():
+    assert telemetry.SHUTDOWN_TIMEOUT <= MAX_DELAY / 2
+    assert telemetry.HTTP_TIMEOUT <= MAX_DELAY / 2
+
+
+def _crash_and_exit() -> float:
+    """Seconds for init, one reported error and the flush at exit (atexit's close)."""
+    start = time.monotonic()
+    assert telemetry.init_error_reporting() is True
+    try:
+        raise RuntimeError("crash")
+    except RuntimeError as e:
+        telemetry.capture_exception(e)
+    sentry_sdk.get_client().close()  # what the atexit hook does on exit
+    return time.monotonic() - start
+
 
 def _closed_port() -> int:
     with socket.socket() as s:
@@ -373,37 +395,25 @@ def _closed_port() -> int:
 def test_unreachable_host_adds_at_most_two_seconds(monkeypatch):
     monkeypatch.setenv(telemetry.DSN_ENV, f"http://key@127.0.0.1:{_closed_port()}/1")
 
-    start = time.monotonic()
-    assert telemetry.init_error_reporting() is True
-    try:
-        raise RuntimeError("crash")
-    except RuntimeError as e:
-        telemetry.capture_exception(e)
-    sentry_sdk.get_client().close()  # what the atexit hook does on exit
-    elapsed = time.monotonic() - start
+    elapsed = _crash_and_exit()
 
-    assert elapsed < 2.0, f"init + capture + close took {elapsed:.2f}s"
+    assert elapsed < MAX_DELAY, f"init + capture + close took {elapsed:.2f}s"
 
 
-def test_hanging_host_is_cut_off_by_the_shutdown_timeout(monkeypatch):
-    """A host that accepts the connection but never answers."""
+def test_hanging_host_adds_at_most_two_seconds(monkeypatch):
+    """A host that accepts the connection but never answers: the waits cut it off.
+
+    On every OS this costs the full wait, like a refused connection on Windows.
+    """
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))
         server.listen(1)
         port = server.getsockname()[1]
         monkeypatch.setenv(telemetry.DSN_ENV, f"http://key@127.0.0.1:{port}/1")
 
-        assert telemetry.init_error_reporting() is True
-        try:
-            raise RuntimeError("crash")
-        except RuntimeError as e:
-            telemetry.capture_exception(e)
-        start = time.monotonic()
-        sentry_sdk.get_client().close()
-        elapsed = time.monotonic() - start
+        elapsed = _crash_and_exit()
 
-    # shutdown_timeout bounds the wait; the margin absorbs a loaded test machine.
-    assert elapsed < telemetry.SHUTDOWN_TIMEOUT + 0.5, f"close took {elapsed:.2f}s"
+    assert elapsed < MAX_DELAY, f"init + capture + close took {elapsed:.2f}s"
 
 
 # --- entry points -------------------------------------------------------------------

@@ -54,7 +54,7 @@ De CLI en de Streamlit-app kunnen een fout melden aan GlitchTip van CEDA, zodat 
 
 **Wat gaat er niet mee:** gegevens uit je bestanden, je bestandsnamen en paden, je gebruikersnaam en computernaam, variabelen, logregels en gebruikersgegevens.
 
-Het versturen loopt via het pakket `sentry-sdk`, de extra `errors`. Die zit in de extra `frontend` en in het Docker-image; voor alleen de CLI: `pip install eencijferho[errors]`. Zonder dat pakket wordt niets gemeld. Is GlitchTip niet bereikbaar, dan wacht de tool bij het afsluiten hooguit 2 seconden.
+Het versturen loopt via het pakket `sentry-sdk`, de extra `errors`. Die zit in de extra `frontend` en in het Docker-image; voor alleen de CLI: `pip install eencijferho[errors]`. Zonder dat pakket wordt niets gemeld. Is GlitchTip niet bereikbaar, dan wacht de tool bij het afsluiten hooguit 1 seconde op het versturen.
 
 Zo geef je de variabele mee:
 

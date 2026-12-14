@@ -36,8 +36,11 @@ DISABLE_ENV = "GLITCHTIP_DISABLE"
 ENVIRONMENT_ENV = "GLITCHTIP_ENVIRONMENT"
 ENVIRONMENTS = ("lokaal", "test", "productie")
 DEFAULT_ENVIRONMENT = "lokaal"
-# Upper bound in seconds for flushing pending events at exit and for one HTTP request.
-SHUTDOWN_TIMEOUT = 2
+# Upper bounds in seconds: flushing pending events at exit, and one HTTP request. An
+# unreachable GlitchTip may delay the tool by at most 2 seconds; 1 second each leaves
+# margin for a slow machine (Windows retries a refused connection for about 2 seconds).
+SHUTDOWN_TIMEOUT = 1
+HTTP_TIMEOUT = 1
 
 NOTICE = (
     "Foutmeldingen staan aan: bij een fout stuurt de tool technische foutgegevens "
@@ -151,11 +154,11 @@ def _client_options(environment: str | None) -> dict[str, Any]:
 
 
 def _short_timeout_transport():
-    """The SDK's HTTP transport with a request timeout of SHUTDOWN_TIMEOUT seconds."""
+    """The SDK's HTTP transport with a request timeout of HTTP_TIMEOUT seconds."""
     from sentry_sdk.transport import HttpTransport
 
     class _ShortTimeoutTransport(HttpTransport):
-        TIMEOUT = SHUTDOWN_TIMEOUT
+        TIMEOUT = HTTP_TIMEOUT
 
     return _ShortTimeoutTransport
 
