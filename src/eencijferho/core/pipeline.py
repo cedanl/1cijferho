@@ -15,6 +15,7 @@ import eencijferho.utils.translator as tr
 from collections.abc import Callable
 from typing import Any
 
+from eencijferho import telemetry
 from eencijferho.io.decorators import with_storage
 from eencijferho.utils.run_log import log_failed
 
@@ -359,6 +360,7 @@ def run_turbo_convert_pipeline(
     variable_metadata_json = os.path.join(metadata_dir, "json", "variable_metadata.json")
     # Step 1: Convert files
     _notify_status(status_callback, "⚡ Bestanden omzetten...")
+    telemetry.set_step("convert")
     log = _convert_step(input_dir, metadata_dir, output_dir, logs_dir, output_config)
     _notify_progress(progress_callback, 30)
     # Step 2: Decode main files
@@ -366,6 +368,7 @@ def run_turbo_convert_pipeline(
         _notify_status(status_callback, "🔤 Gedecodeerde bestanden aanmaken...")
         log += "[pipeline] Gedecodeerde bestanden aanmaken...\n"
     report = decode_report if decode_report is not None else DecodeReport()
+    telemetry.set_step("decode")
     log += _decode_step(
         storage,
         output_dir,
@@ -380,6 +383,7 @@ def run_turbo_convert_pipeline(
     _notify_progress(progress_callback, 40)
     # Step 3: Validate conversion
     _notify_status(status_callback, "🔍 Conversie controleren...")
+    telemetry.set_step("check")
     log += "[pipeline] Conversie controleren...\n"
     cv.converter_validation(
         conversion_log_path=os.path.join(logs_dir, "(5)_conversion_log_latest.json"),
@@ -389,11 +393,13 @@ def run_turbo_convert_pipeline(
     log += "[pipeline] Controle voltooid.\n"
     _notify_progress(progress_callback, 50)
     # Step 3.5: BSN → lokaal ID koppelen (optioneel)
+    telemetry.set_step("translate_bsn")
     log += _translate_bsn_step(
         output_dir, output_config, status_callback, progress_callback
     )
     _notify_progress(progress_callback, 75)
     # Steps 5 and 6: header normalization, then Parquet
+    telemetry.set_step("finalize")
     log += _finalize_step(output_dir, output_config, status_callback, progress_callback)
     _notify_progress(progress_callback, 100)
 

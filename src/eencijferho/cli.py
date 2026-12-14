@@ -138,6 +138,7 @@ def cmd_extract(args: argparse.Namespace) -> None:
     metadata_dir, json_dir, _ = _resolve_dirs(args.output)
     print(f"[eencijferho] Extracting metadata from: {args.input}")
     print(f"[eencijferho] Writing metadata to:      {metadata_dir}")
+    telemetry.set_step("extract")
     process_txt_folder(args.input, json_output_folder=json_dir)
     write_variable_metadata(input_dir=args.input, json_folder=json_dir)
     process_json_folder(json_input_folder=json_dir, excel_output_folder=metadata_dir)
@@ -182,6 +183,7 @@ def _require_validation_log(storage, validation_log: str) -> None:
 def _match_files_or_exit(args: argparse.Namespace, validation_log: str) -> None:
     """Match input files to layouts; exit 1 with the reason on stderr on a layout error."""
     _require_validation_log(validation_log)
+    telemetry.set_step("match")
     try:
         match_files(
             args.input,
@@ -200,6 +202,7 @@ def cmd_validate(args: argparse.Namespace) -> None:
     metadata_dir, _, logs_dir = _resolve_dirs(args.output)
     validation_log = os.path.join(logs_dir, "(3)_xlsx_validation_log_latest.json")
     print(f"[eencijferho] Validating metadata in: {metadata_dir}")
+    telemetry.set_step("validate")
     validate_metadata_folder(metadata_folder=metadata_dir)
     _match_files_or_exit(args, validation_log)
     print("[eencijferho] Validation complete.")
@@ -211,6 +214,7 @@ def cmd_validate_output(storage, args: argparse.Namespace) -> None:
     _validate_safe_path(args.input)
     _validate_safe_path(args.output)
     metadata_dir, json_dir, logs_dir = _resolve_dirs(args.output)
+    telemetry.set_step("validate_output")
 
     print(f"[eencijferho] Validating output files in: {args.output}")
 
@@ -323,6 +327,7 @@ def cmd_decode(storage, args: argparse.Namespace) -> None:
     _validate_safe_path(args.input)
     _validate_safe_path(args.output)
     """Decode CSV files using Dec_* lookup tables (Dec-only, no label substitution)."""
+    telemetry.set_step("decode")
     from eencijferho.core.decoder import (
         decode_fields_dec_only,
         find_vakken_metadata_json,
@@ -370,6 +375,7 @@ def cmd_enrich(storage, args: argparse.Namespace) -> None:
     Skips decode_fields entirely when no variable_metadata mappings apply to
     the columns of a given file (avoids unnecessary computation on large files).
     """
+    telemetry.set_step("enrich")
     from eencijferho.core.decoder import (
         decode_fields,
         find_vakken_metadata_json,
@@ -532,12 +538,14 @@ def cmd_pipeline(args: argparse.Namespace) -> None:
 
     # Step 1: Extract
     print("[eencijferho] Step 1/3: Extracting metadata...")
+    telemetry.set_step("extract")
     process_txt_folder(args.input, json_output_folder=json_dir)
     write_variable_metadata(input_dir=args.input, json_folder=json_dir)
     process_json_folder(json_input_folder=json_dir, excel_output_folder=metadata_dir)
 
     # Step 2: Validate
     print("[eencijferho] Step 2/3: Validating metadata...")
+    telemetry.set_step("validate")
     validate_metadata_folder(metadata_folder=metadata_dir)
     _match_files_or_exit(args, validation_log)
 
@@ -686,6 +694,7 @@ def main() -> None:
     args = parser.parse_args()
     if telemetry.init_error_reporting():
         print(telemetry.NOTICE, file=sys.stderr)
+    telemetry.start_run(args.command, options=vars(args), input_dir=args.input)
 
     dispatch = {
         "extract": cmd_extract,

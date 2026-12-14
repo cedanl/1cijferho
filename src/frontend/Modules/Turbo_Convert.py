@@ -588,6 +588,7 @@ else:
                         st.info("Conversie gestart...")
             
             try:
+                telemetry.start_run(page="turbo_convert", input_dir=get_input_dir())
                 st.session_state.convert_console_log += "Conversie gestart...\n"
                 update_console()
                 progress_bar.progress(10)

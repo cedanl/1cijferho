@@ -24,6 +24,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn
 from eencijferho.config import INPUT_DIR, OUTPUT_DIR, DECODER_INPUT_DIR
 from eencijferho.config import FIELD_WIDTH_HEADER, START_POSITION_HEADER
+from eencijferho import telemetry
 from eencijferho.io.decorators import with_storage
 from eencijferho.core.dec_layouts import INFERRED_LAYOUT_NOTE, SUPPLEMENTARY_LAYOUT_FILENAME
 from eencijferho.utils.run_log import log_failed
@@ -184,6 +185,7 @@ def converter(storage, input_file: str, metadata_file: str, output_dir: str | No
     column_names, positions = _load_metadata(metadata_file)
     all_lines = _read_lines(input_file)
     total_lines = len(all_lines)
+    telemetry.note_table_shape(total_lines, len(column_names))
 
     if mp.current_process().name == 'MainProcess':
         csv_lines = _run_parallel(all_lines, positions)

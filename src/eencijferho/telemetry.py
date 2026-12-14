@@ -14,9 +14,18 @@ turns it off again. ``GLITCHTIP_ENVIRONMENT`` (one of ``ENVIRONMENTS``, default
 An event carries only: the exception type, a message template (every quoted value,
 number, path or code in the message is replaced by ``<…>``), the stack trace as
 package-relative file names, function names and line numbers (no variables, no source
-lines), the version, the environment and the OS and Python version. Everything else
-(server name, user, request, extra, tags, breadcrumbs, other contexts) is dropped by
-:func:`sanitize_event` before it leaves the machine.
+lines), the version, the environment and the OS and Python version, a fingerprint
+(exception type, file and function), and the structural context of #299 as tags and
+contexts: where (command or page, step, own error code, chain of exception types,
+line number), setup (Python, OS, architecture, library versions, install method, CPU
+and memory class, language), input shape (files per type, size, row and column
+classes, encoding, layout year, options on/off), progress (duration class per step,
+peak memory class, attempts) and the commit sha. Breadcrumbs are step names only.
+:mod:`eencijferho.telemetry_context` holds the allowlist: every key and value shape
+is fixed, everything else (server name, user, request, extra, other tags, contexts
+and breadcrumb fields) is dropped by :func:`sanitize_event` before it leaves the
+machine. The context is collected only inside ``before_send``; the hooks below
+(:func:`start_run`, :func:`set_step`, …) do nothing while reporting is off.
 """
 
 from __future__ import annotations
@@ -27,6 +36,7 @@ import platform
 import re
 import sys
 import sysconfig
+import time
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -44,8 +54,10 @@ HTTP_TIMEOUT = 1
 
 NOTICE = (
     "Foutmeldingen staan aan: bij een fout stuurt de tool technische foutgegevens "
-    "(fouttype, foutsjabloon, stacktrace zonder variabelen, versie, besturingssysteem) "
-    "naar CEDA, zonder data, bestandsnamen of gebruikersnaam. "
+    "(fouttype, foutsjabloon, stacktrace zonder variabelen, versie, commando en stap, "
+    "besturingssysteem, bibliotheekversies, aantal bestanden per soort, opties aan/uit; "
+    "groottes, aantallen rijen, geheugen en duur alleen in klassen) naar CEDA, "
+    "zonder data, bestandsnamen, paden of gebruikersnaam. "
     f"Uitzetten: {DISABLE_ENV}=1 of {DSN_ENV} leeg laten."
 )
 
@@ -66,6 +78,9 @@ _EVENT_KEYS = {
     "logentry",
     "message",
     "contexts",
+    "tags",
+    "fingerprint",
+    "breadcrumbs",
 }
 _FRAME_KEYS = ("filename", "function", "module", "lineno", "in_app")
 _SAFE_IDENTIFIER = re.compile(r"[A-Za-z_][\w.]*\Z")
@@ -80,6 +95,10 @@ _SPAN = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`|\[[^\]]*\]|\{[^}]*\}|\([^)]+\)")
 _MAX_TEMPLATE_LEN = 300
 
 _state: dict[str, bool | None] = {"result": None}
+# Structural context of the current run (#299), filled by the hooks below only while
+# reporting is active. Counts and sizes are stored as class labels; the input folder
+# path stays in memory (to count files at event time) and is never sent.
+_run: dict[str, Any] = {}
 
 
 def is_enabled() -> bool:
@@ -206,6 +225,85 @@ def capture_exception(exc: BaseException) -> None:
         logger.warning("Error report could not be sent: %s", type(e).__name__)
 
 
+# --- structural context hooks (#299): each is a no-op while reporting is off --------
+
+
+def start_run(
+    command: str | None = None,
+    *,
+    page: str | None = None,
+    options: Any = None,
+    input_dir: str | None = None,
+) -> None:
+    """Start the context of a run: CLI command or Streamlit page, options, input folder.
+
+    ``options`` (e.g. ``vars(args)``) is reduced to on/off per known option; its values
+    are not kept. Counts the attempts in this process.
+    """
+    if not is_active():
+        return
+    from eencijferho import telemetry_context
+
+    attempts = _run.get("attempts", 0) + 1
+    layout_year = (options or {}).get("layout_year")
+    _run.clear()
+    _run.update(
+        attempts=attempts,
+        command=command,
+        page=page,
+        flags=telemetry_context.flags(options),
+        layout_year=layout_year if isinstance(layout_year, int) else None,
+        input_dir=input_dir,
+        steps=[],
+        durations={},
+    )
+
+
+def set_step(name: str) -> None:
+    """Mark the start of a step; the previous step gets its duration class."""
+    if not is_active():
+        return
+    from eencijferho import telemetry_context
+
+    now = time.monotonic()
+    previous, started = _run.get("step"), _run.get("step_start")
+    if previous is not None and started is not None:
+        _run.setdefault("durations", {})[previous] = telemetry_context.duration_class(
+            now - started
+        )
+    _run["step"], _run["step_start"] = name, now
+    _run.setdefault("steps", []).append(name)
+    del _run["steps"][: -telemetry_context.MAX_BREADCRUMBS]
+
+
+def set_error_code(code: str) -> None:
+    """Set the own error category of the coming report (one of ``ERROR_CODES``)."""
+    if is_active():
+        _run["error_code"] = code
+
+
+def note_encoding(encoding: str) -> None:
+    """Remember the encoding a file description was read with."""
+    if is_active():
+        _run["encoding"] = encoding
+
+
+def note_table_shape(rows: int, columns: int) -> None:
+    """Remember the largest row and column class seen; the exact counts are not kept."""
+    if not is_active():
+        return
+    from eencijferho import telemetry_context
+
+    for key, value in (("rows", rows), ("columns", columns)):
+        label = telemetry_context.size_class(value)
+        if _run.get(key) is None or _class_rank(label) > _class_rank(_run[key]):
+            _run[key] = label
+
+
+def _class_rank(label: str) -> int:
+    return -1 if label == "0" else int(label.removeprefix("10^"))
+
+
 def message_template(message: str) -> str:
     """Reduce a message to its fixed words; every other token becomes ``<…>``.
 
@@ -311,15 +409,63 @@ def _clean_exception(exception: dict[str, Any]) -> dict[str, Any]:
     return {"values": values}
 
 
+_RUNTIME_VERSION = re.compile(r"\d{1,2}\.\d{1,3}\.\d{1,3}[\w.+]{0,20}\Z")
+_OS_RELEASE = re.compile(r"[\w.+-]{1,40}\Z")
+
+
 def _clean_contexts(contexts: Any) -> dict[str, Any]:
+    """The ``os`` and ``runtime`` contexts, from this machine or validated."""
     runtime = contexts.get("runtime", {}) if isinstance(contexts, dict) else {}
+    runtime = runtime if isinstance(runtime, dict) else {}
+    name, version = runtime.get("name"), runtime.get("version")
+    os_context = {"name": platform.system()}
+    if _OS_RELEASE.match(platform.release()):
+        os_context["version"] = platform.release()
     return {
-        "os": {"name": platform.system(), "version": platform.release()},
+        "os": os_context,
         "runtime": {
-            "name": runtime.get("name") or platform.python_implementation(),
-            "version": runtime.get("version") or platform.python_version(),
+            "name": name
+            if isinstance(name, str) and _SAFE_IDENTIFIER.match(name)
+            else platform.python_implementation(),
+            "version": version
+            if isinstance(version, str) and _RUNTIME_VERSION.match(version)
+            else platform.python_version(),
         },
     }
+
+
+def _add_structural_context(
+    clean: dict[str, Any], event: dict[str, Any], hint: Any
+) -> None:
+    """Tags, contexts, fingerprint and breadcrumbs from the allowlist (#299)."""
+    from eencijferho import telemetry_context as tc
+
+    collected = tc.collect(_run) if is_active() else {}
+    fields = tc.filter_fields(
+        event.get("tags"),
+        tc.incoming_context_fields(event.get("contexts")),
+        collected,
+        tc.exception_fields(clean.get("exception"), hint),
+    )
+    if fields:
+        clean["tags"] = fields
+    else:
+        clean.pop("tags", None)
+    clean["contexts"] = {
+        **_clean_contexts(event.get("contexts")),
+        **tc.group_fields(fields),
+    }
+    group_key = tc.fingerprint(clean.get("exception"))
+    if group_key:
+        clean["fingerprint"] = group_key
+    else:
+        clean.pop("fingerprint", None)
+    steps = _run.get("steps", []) if is_active() else []
+    crumbs = tc.clean_breadcrumbs(event.get("breadcrumbs"), steps)
+    if crumbs:
+        clean["breadcrumbs"] = {"values": crumbs}
+    else:
+        clean.pop("breadcrumbs", None)
 
 
 def sanitize_event(event: dict[str, Any], hint: Any = None) -> dict[str, Any] | None:
@@ -336,7 +482,7 @@ def sanitize_event(event: dict[str, Any], hint: Any = None) -> dict[str, Any] | 
             clean["message"] = message_template(clean["message"])
         else:
             clean.pop("message", None)
-        clean["contexts"] = _clean_contexts(clean.get("contexts"))
+        _add_structural_context(clean, event, hint)
         return clean
     except (
         Exception
@@ -348,8 +494,9 @@ def sanitize_event(event: dict[str, Any], hint: Any = None) -> dict[str, Any] | 
 
 
 def _reset_for_tests() -> None:
-    """Forget the init result and close the SDK client (tests only)."""
+    """Forget the init result and the run context, close the SDK client (tests only)."""
     _state["result"] = None
+    _run.clear()
     get_client = getattr(sys.modules.get("sentry_sdk"), "get_client", None)
     if get_client is not None:
         get_client().close()
