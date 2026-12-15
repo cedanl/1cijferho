@@ -51,7 +51,7 @@ De CLI en de Streamlit-app kunnen een fout melden aan GlitchTip van CEDA, zodat 
 | `GLITCHTIP_ENVIRONMENT` | `lokaal`, `test` of `productie`. Standaard (en bij een andere waarde): `lokaal`. |
 | `GIT_COMMIT` of `COMMIT_SHA` | Commit-sha van de geïnstalleerde code (7 tot 40 hexadecimale tekens), alleen voor de foutmelding. Niet gezet of een andere waarde: `unknown`. |
 
-**Wat gaat er mee:** het fouttype, het foutsjabloon (de foutmelding met elke waarde tussen aanhalingstekens of haakjes, elk getal, elk pad en elke code vervangen door `<…>`), de stacktrace zonder variabelen en zonder broncode (alleen bestanden van de tool en zijn pakketten, zoals `eencijferho/core/extractor.py`, met functienaam en regelnummer), de versie van de tool en de omgeving. Daarnaast deze vaste lijst technische velden, als tags en als contexts:
+**Wat gaat er mee:** het fouttype, het foutsjabloon (de foutmelding met elke waarde tussen aanhalingstekens of haakjes, elk getal, elk pad en elke code vervangen door `<…>`), de stacktrace zonder variabelen en zonder broncode (alleen bestanden van de tool en zijn pakketten, zoals `eencijferho/core/extractor.py`, met functienaam en regelnummer), de versie van de tool als release `1cijferho@<versie>` (naamconventie `<product>@<versie>`, `1cijferho@unknown` bij een onbekende versie) en de omgeving. Daarnaast deze vaste lijst technische velden, als tags en als contexts:
 
 | Groep | Velden |
 |---|---|
