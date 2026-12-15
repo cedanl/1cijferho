@@ -127,8 +127,10 @@ def test_error_gives_one_event_with_release_and_environment(monkeypatch):
 
     [event] = transport.events
     assert event["exception"]["values"][-1]["type"] == "KeyError"
-    assert event["release"] == version("eencijferho")
-    assert event["release"] == (REPO / "VERSION").read_text().strip().removeprefix("v")
+    assert event["release"] == "1cijferho@" + version("eencijferho")
+    assert event["release"].removeprefix("1cijferho@") == (
+        REPO / "VERSION"
+    ).read_text().strip().removeprefix("v")
     assert event["environment"] == "lokaal"
 
 
@@ -580,7 +582,7 @@ def test_failing_cli_run_carries_the_structural_context(monkeypatch, tmp_path, c
     assert tags["attempts"] == "1"
     # Release and commit
     assert tags["commit"] == "0123456789abcdef0123456789abcdef01234567"
-    assert event["release"] == version("eencijferho")
+    assert event["release"] == "1cijferho@" + version("eencijferho")
     # The same fields as contexts, grouped.
     contexts = event["contexts"]
     assert contexts["where"]["command"] == "pipeline"
@@ -922,3 +924,21 @@ def test_failing_collection_still_sends_the_report(monkeypatch, caplog):
     assert event["tags"]["exception_chain"] == "KeyError"
     assert "context left out: RuntimeError" in caplog.text
     assert SECRET not in caplog.text
+
+
+def test_client_options_release_is_product_at_version():
+    from importlib.metadata import version
+
+    assert telemetry._client_options(None)["release"] == "1cijferho@" + version(
+        "eencijferho"
+    )
+
+
+def test_client_options_release_unknown_without_package(monkeypatch):
+    from importlib import metadata
+
+    def missing(_name):
+        raise metadata.PackageNotFoundError
+
+    monkeypatch.setattr(metadata, "version", missing)
+    assert telemetry._client_options(None)["release"] == "1cijferho@unknown"

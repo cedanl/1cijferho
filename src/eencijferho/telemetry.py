@@ -131,9 +131,9 @@ def _release() -> str:
     from importlib.metadata import PackageNotFoundError, version
 
     try:
-        return version("eencijferho")
+        return f"1cijferho@{version('eencijferho')}"
     except PackageNotFoundError:
-        return "unknown"
+        return "1cijferho@unknown"
 
 
 def _client_options(environment: str | None) -> dict[str, Any]:
